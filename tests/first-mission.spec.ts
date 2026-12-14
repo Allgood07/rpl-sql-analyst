@@ -9,6 +9,7 @@ async function readTable(table: Locator): Promise<string[][]> {
 
 test('Первый выезд: разбор сохраняется и открывается из календаря', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('link', { name: 'Академия', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Первый выезд', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^Начать первую миссию/ }).click();
   await page.getByRole('button', { name: /^Разобрать пример/ }).click();

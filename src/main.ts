@@ -1,5 +1,9 @@
 import { EXPECTED_AWAY, EXPECTED_AWAY_GOALS_TOTAL, EXPECTED_EARLY_AWAY_GOALS, FIRST_HALF_LAST_MINUTE, GOAL_EVENTS, GOAL_EVENT_COLUMNS, halfForMinute, MATCH_COLUMNS, MATCHES, PLAYED_ROUNDS, SEASON_TOTAL_ROUNDS, TEAMS, type LessonId } from "./lesson";
 
+import { cardHeader, editor, esc, renderQueryTable, restoreEditorFocus, rowsTable } from "./sql-ui";
+import { isRunCurrent, runSql, type QueryResult } from "./sql-client";
+import { mountCareer } from "./career";
+
 const EXAMPLE_SQL = "SELECT away_team, home_goals\nFROM matches\nWHERE home_team = 'ЦСКА';";
 const MINUTES_EXAMPLE_SQL = "SELECT COUNT(*) AS goal_count\nFROM goal_events\nWHERE scoring_team = 'ЦСКА'\n  AND venue = 'home'\n  AND minute BETWEEN 1 AND 15;";
 const SUM_EXAMPLE_TEAM = "ЦСКА";
@@ -18,11 +22,8 @@ const HALVES_EXAMPLE_ROWS = GOAL_EVENTS.filter(([, , round, team]) =>
 ).map(([, , round, team, , , minute]) => [round, team, minute, halfForMinute(minute)]);
 const LESSON_ORDER = ["away", "minutes", "sum", "halves"] as const;
 const STORAGE_KEY = "rpl-analyst-first-away-v1";
-const QUERY_TIMEOUT_MS = 2_000;
 
 type Step = "home" | "coach" | "example" | "task" | "note" | "saved";
-type Cell = string | number | null;
-type QueryResult = { ok: boolean; kind: string; message: string; columns?: string[]; rows?: Cell[][]; truncated?: boolean; correct?: boolean };
 type ExecutedQuery = { source: "example" | "task"; sql: string; result: QueryResult; stale: boolean };
 type NoteOption = { id: string; text: string; correct: boolean };
 type SavedReview = { sql: string; note: string; result: QueryResult; verified?: boolean };
@@ -75,7 +76,6 @@ function readState(): State {
   } catch { return defaults; }
 }
 function persist(lessonId = game.activeLesson, lessonState = state) { game[lessonId] = lessonState; localStorage.setItem(STORAGE_KEY, JSON.stringify(game)); }
-function esc(value: unknown): string { return String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" } as Record<string, string>)[c]); }
 function go(step: Step) { state.step = step; game.page = "lesson"; persist(); render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
 function showHome() { game.page = "home"; persist(); render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
 function startLesson(lesson: LessonId) {
@@ -103,7 +103,6 @@ function stepbar(current: Step) {
   const progress = ({ home: 0, coach: 0, example: 1, task: 2, note: 3, saved: 4 } satisfies Record<Step, number>)[current];
   return `<nav class="stepbar" aria-label="Этапы миссии">${stepLabels.map(([id,label],i)=>`<div class="step ${i<progress?'past':''} ${i===progress?'active':''}"><span class="step-num">${i<progress?'✓':i+1}</span>${label}</div>`).join("")}</nav>`;
 }
-function cardHeader(title: string, sub: string) { return `<div class="section-heading"><div><h2>${title}</h2><p>${sub}</p></div></div>`; }
 function exampleSqlFor(lesson: LessonId) {
  return { away: EXAMPLE_SQL, minutes: MINUTES_EXAMPLE_SQL, sum: SUM_EXAMPLE_SQL, halves: HALVES_EXAMPLE_SQL }[lesson];
 }
@@ -111,7 +110,7 @@ function visibleExampleSql() { return state.exampleDraft ?? exampleSqlFor(game.a
 function isOriginalExample() { return visibleExampleSql() === exampleSqlFor(game.activeLesson); }
 function currentTaskRun(lesson: LessonState): ExecutedQuery | null {
  const run = lesson.sqlResult;
- return run?.source === "task" && !run.stale && run.sql === lesson.draft && run.result.ok && run.result.correct ? run : null;
+ return run?.source === "task" && isRunCurrent(run, lesson.draft) ? run : null;
 }
 function taskRunIsCurrent() {
  return !pendingLessons.has(game.activeLesson) && Boolean(currentTaskRun(state));
@@ -161,17 +160,6 @@ function halvesCoachCard() {
  return `<section class="coach"><div class="coach-head"><div class="coach-avatar">Ц</div><div><b>Тренер ЦСКА</b><small>МИССИЯ 04 · ГОЛЫ ПО ТАЙМАМ</small></div></div><blockquote>«За сыгранные туры в каком тайме ЦСКА забил больше голов — в первом или во втором? Или поровну? Учти все голы, забитые самим ЦСКА, и дома, и в гостях.»</blockquote></section>`;
 }
 function sidePanels() { return `<section class="panel">${cardHeader("Мини-словарь", "Поля, которые помогут прочитать таблицу.")}${dictionary()}</section><section class="panel"><div class="panel-label">КАК ЧИТАТЬ ЗАПРОС</div><div class="example-box"><code>WHERE</code> оставляет подходящие строки. <code>SELECT</code> задаёт, какие столбцы показать.</div></section>`; }
-function editor(sql: string, button: string, resultHtml = "", fileName = "matches.sql", tableName = "matches") {
- return `<section class="panel"><div class="section-heading"><div><h2>SQL-редактор</h2><p>Попробуй написать запрос своими словами. Можно запускать сколько угодно раз.</p></div></div><div class="editor"><div class="editor-top"><span><i class="editor-light"><i></i><i></i><i></i></i> &nbsp; ${fileName}</span><span>SQLite</span></div><label class="sr-only" for="sql-input">Твой SQL-запрос</label><textarea id="sql-input" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Например: SELECT ...\nFROM ${tableName}\nWHERE ...;">${esc(sql)}</textarea><div class="editor-actions"><span>Черновик сохраняется автоматически</span><button class="button small" id="run-query">${button}</button></div></div>${resultHtml}</section>`;
-}
-function rowsTable(columns: string[], rows: Cell[][]) {
- return `<div class="table-wrap"><table><thead><tr>${columns.map(c=>`<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows.length?rows.map(row=>`<tr>${row.map(v=>`<td>${esc(v===null?'NULL':v)}</td>`).join("")}</tr>`).join(""):`<tr><td colspan="${columns.length}">Запрос вернул 0 строк.</td></tr>`}</tbody></table></div>`;
-}
-function renderQueryTable(result: QueryResult, title = "РЕЗУЛЬТАТ SQLITE", showSize = true) {
- const { columns, rows = [], truncated } = result;
- if (!result.ok || !columns) return "";
- return `<div class="result"><div class="result-head"><b>${esc(title)}</b>${showSize ? `<span>${rows.length}${truncated ? '+' : ''} строк · ${columns.length} столбца</span>` : ""}</div>${rowsTable(columns, rows)}</div>`;
-}
 function renderResult(result: QueryResult | null | undefined, demonstration = false, run?: ExecutedQuery | null) {
  if (!result) return "";
  const positive = result.kind === "correct";
@@ -365,6 +353,7 @@ function halvesSavedStep() {
   `<section class="panel">${cardHeader("Сохранённые разборы", "Разбор этой миссии уже открыт. Остальные можно перечитать здесь или с календаря.")}<div class="review-list">${reviews}</div></section>`);
 }
 function render() {
+ if (location.hash !== "#academy") return;
  if (game.page === "home") { app.innerHTML = home(); bind(); return; }
  const view=state.step==="note" ? noteStep() : game.activeLesson==="minutes"
   ? state.step==="coach"?minuteCoachStep():state.step==="example"?minuteExampleStep():state.step==="task"?minuteTaskStep():state.step==="saved"?minuteSavedStep():home()
@@ -375,26 +364,6 @@ function render() {
     : state.step==="coach"?coachStep():state.step==="example"?exampleStep():state.step==="task"?taskStep():state.step==="saved"?savedStep():home();
  app.innerHTML=view;
  bind();
-}
-function runSql(sql: string, lesson: LessonId): Promise<QueryResult> {
- return new Promise(resolve => {
-  const worker = new Worker(new URL("./sql.worker.ts", import.meta.url), { type: "module" });
-  const timeout = window.setTimeout(() => {
-   worker.terminate();
-   resolve({ ok: false, kind: "timeout", message: "Этот запрос занял слишком много времени. Упрости его и попробуй снова." });
-  }, QUERY_TIMEOUT_MS);
-  worker.onmessage = (event: MessageEvent<QueryResult>) => {
-   window.clearTimeout(timeout);
-   worker.terminate();
-   resolve(event.data);
-  };
-  worker.onerror = () => {
-   window.clearTimeout(timeout);
-   worker.terminate();
-   resolve({ ok: false, kind: "error", message: "Локальный SQLite не смог запустить запрос. Черновик сохранён — попробуй ещё раз." });
-  };
-  worker.postMessage({ sql, lesson });
- });
 }
 function updateRunAsStale(run: ExecutedQuery) {
  const feedback=$("#result-feedback",app);
@@ -425,21 +394,15 @@ async function executeEditorQuery() {
  $("#to-note",app)?.remove();
  $("#to-task",app)?.remove();
  persist(lessonId,lessonState);
- const result=await runSql(sql,lessonId);
+ const result=await runSql(sql,{ lesson: lessonId });
  const stale=lessonState.editVersion!==editVersion;
  lessonState.sqlResult={source,sql,result,stale};
  pendingLessons.delete(lessonId);
  persist(lessonId,lessonState);
- if (game.activeLesson===lessonId && state===lessonState && game.page==="lesson") {
+ if (location.hash === "#academy" && game.activeLesson===lessonId && state===lessonState && game.page==="lesson") {
   const active = document.activeElement;
-  const focusId = active?.id;
-  const selection = active instanceof HTMLTextAreaElement ? [active.selectionStart, active.selectionEnd] as const : null;
   render();
-  if (focusId === "run-query" || focusId === "sql-input") {
-   const target = $(`#${focusId}`, app);
-   target?.focus({ preventScroll: true });
-   if (selection && target instanceof HTMLTextAreaElement) target.setSelectionRange(...selection);
-  }
+  restoreEditorFocus(app, active);
  }
 }
 function bind() {
@@ -509,8 +472,11 @@ function bind() {
   render();
  }));
 }
-$(".brand")?.addEventListener("click", event => {
- event.preventDefault();
- showHome();
-});
-render();
+function renderRoute() {
+ if (location.hash === "#academy") render();
+ else if (location.hash === "#career") mountCareer(app);
+ else app.innerHTML = `<section class="panel portal"><div class="eyebrow">RPL ANALYST · ВЕРСИЯ 1.1</div><h1>Футбольная аналитика</h1><p class="lead">SQL на вымышленных матчах. Выбери, как начать.</p><div class="portal-grid"><article class="mission-card"><h2>Академия</h2><p>Четыре урока SQL с нуля. Сохранённые разборы остаются на месте.</p><a class="button" href="#academy">Академия</a></article><article class="mission-card"><h2>Карьера</h2><p>Выбери клуб, подготовь записку к матчу и сыграй тур своего сезона.</p><a class="button" href="#career">Карьера</a></article></div></section>`;
+ window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", renderRoute);
+renderRoute();

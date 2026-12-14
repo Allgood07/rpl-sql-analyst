@@ -1,18 +1,11 @@
 /// <reference lib="webworker" />
 import initSqlJs from "sql.js";
 import sqlWasmUrl from "sql.js/dist/sql-wasm.wasm?url";
-import { ALL_GOALS_BY_HALF, EXPECTED_AWAY, EXPECTED_AWAY_GOALS_TOTAL, EXPECTED_CSKA_GOALS_BY_HALF, EXPECTED_EARLY_AWAY_GOALS, FIRST_HALF_LAST_MINUTE, GOAL_EVENTS, MATCHES, type LessonId } from "./lesson";
+import { ALL_GOALS_BY_HALF, EXPECTED_AWAY, EXPECTED_AWAY_GOALS_TOTAL, EXPECTED_CSKA_GOALS_BY_HALF, EXPECTED_EARLY_AWAY_GOALS, GOAL_EVENTS, MATCHES, type LessonId } from "./lesson";
 
-type Cell = string | number | null;
-type QueryResponse = {
-  ok: boolean;
-  kind: string;
-  message: string;
-  columns?: string[];
-  rows?: Cell[][];
-  truncated?: boolean;
-  correct?: boolean;
-};
+import { gradeCareer, type Cell } from "./career-rules";
+import type { QueryResult as QueryResponse, SqlRequest } from "./sql-client";
+import { populateSql } from "./sql-data";
 
 const MAX_SQL_LENGTH = 20_000;
 const MAX_ROWS = 100;
@@ -21,7 +14,7 @@ function error(kind: string, message: string): QueryResponse {
   return { ok: false, kind, message };
 }
 
-function explainSqlError(message: string, lesson: LessonId): string {
+function explainSqlError(message: string, lesson?: LessonId): string {
   const missingColumn = message.match(/no such column: (.+)/i)?.[1];
   if (missingColumn) return `В выбранной таблице нет столбца «${missingColumn}». Сверь название с мини-словарём. Черновик сохранён — его можно исправить и запустить снова.`;
   const missingTable = message.match(/no such table: (.+)/i)?.[1];
@@ -113,7 +106,8 @@ function isReadQuery(sql: string): boolean {
   return firstToken === "SELECT" || firstToken === "WITH";
 }
 
-async function execute(sql: string, lesson: LessonId): Promise<QueryResponse> {
+async function execute(request: SqlRequest): Promise<QueryResponse> {
+  const { sql } = request;
   if (!sql.trim()) return error("empty_query", "Сначала напиши запрос в редакторе.");
   if (sql.length > MAX_SQL_LENGTH) return error("error", "Запрос слишком длинный. Попробуй короче.");
   if (!isReadQuery(sql)) return error("error", "В этом упражнении можно читать данные запросом SELECT.");
@@ -121,18 +115,7 @@ async function execute(sql: string, lesson: LessonId): Promise<QueryResponse> {
   const SQL = await initSqlJs({ locateFile: () => sqlWasmUrl });
   const db = new SQL.Database();
   try {
-    db.run("CREATE TABLE matches (match_id INTEGER, round_no INTEGER, home_team TEXT, away_team TEXT, home_goals INTEGER, away_goals INTEGER);");
-    const insert = db.prepare("INSERT INTO matches VALUES (?, ?, ?, ?, ?, ?);");
-    for (const row of MATCHES) insert.run(row);
-    insert.free();
-    db.run("CREATE TABLE goal_events (event_id INTEGER, match_id INTEGER, round_no INTEGER, scoring_team TEXT, venue TEXT, opponent TEXT, minute INTEGER);");
-    const insertEvent = db.prepare("INSERT INTO goal_events VALUES (?, ?, ?, ?, ?, ?, ?);");
-    for (const event of GOAL_EVENTS) insertEvent.run(event);
-    insertEvent.free();
-    db.run(`CREATE VIEW goal_halves AS
-            SELECT goal_events.*, CASE WHEN minute <= ${FIRST_HALF_LAST_MINUTE} THEN 1 ELSE 2 END AS half
-            FROM goal_events;`);
-    db.run("PRAGMA query_only = ON;");
+    populateSql(db, "lesson" in request ? { matches: MATCHES, goals: GOAL_EVENTS } : request.slice);
 
     const statements = db.iterateStatements(sql);
     const first = statements.next();
@@ -157,6 +140,13 @@ async function execute(sql: string, lesson: LessonId): Promise<QueryResponse> {
       const truncated = rows.length > MAX_ROWS;
       if (truncated) rows.pop();
 
+      if ("slice" in request) {
+        const feedback = request.check ? gradeCareer(request.check, request.slice, columns, rows, truncated) : null;
+        const correct = Boolean(request.check && feedback === null);
+        return { ok: true, columns, rows, truncated, correct, kind: correct ? "correct" : "query",
+          message: feedback ?? (correct ? "Результат отвечает вопросу штаба. Сверь таблицу и отправь записку." : "Результат текущего запроса SQLite.") };
+      }
+      const { lesson } = request;
       const expectedRows: Record<LessonId, Cell[][]> = {
         away: EXPECTED_AWAY,
         minutes: [[EXPECTED_EARLY_AWAY_GOALS]],
@@ -188,12 +178,11 @@ async function execute(sql: string, lesson: LessonId): Promise<QueryResponse> {
   }
 }
 
-self.onmessage = async (event: MessageEvent<{ sql: string; lesson: LessonId }>) => {
-  const { sql, lesson } = event.data;
+self.onmessage = async (event: MessageEvent<SqlRequest>) => {
   try {
-    self.postMessage(await execute(sql, lesson));
+    self.postMessage(await execute(event.data));
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);
-    self.postMessage(error("error", explainSqlError(message, lesson)));
+    self.postMessage(error("error", explainSqlError(message, "lesson" in event.data ? event.data.lesson : undefined)));
   }
 };
