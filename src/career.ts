@@ -321,7 +321,7 @@ function clearProof(work: WorkView) {
   if (work.mode === "derby") { work.picked.clear(); work.choice = ""; }
 }
 
-function saveDraft(screen: Screen, seasonId: string, round: number, key: string, previous: string, draft: string) {
+function saveDraft(screen: Screen, seasonId: string, round: number | undefined, key: string, previous: string, draft: string) {
   void updateSave(screen, saved => {
     const season = currentSeason(saved, seasonId, round);
     const stored = season.drafts[key] ?? "";
@@ -475,6 +475,14 @@ function reportUi(screen: ReportView, s: CareerSeason) {
   return `${careerTitle(REPORT_TITLE, meta(s))}<div class="main-column">${reportContents(screen)}<div class="career-actions">${small("К календарю клуба", "board")}</div></div>`;
 }
 
+const interviewDraftKey = (review: ReportReview) => `interview:${review.id}`;
+
+function startInterview(review: ReportReview) {
+  refreshModel();
+  const text = seasonById(model, review.seasonId)?.drafts[interviewDraftKey(review)];
+  navigate({ kind: "interview", review, draft: workEditor(text), tried: false });
+}
+
 function interviewUi(screen: InterviewView) {
   return `${careerTitle("Попробовать без футбола", "Необязательный вопрос для собеседования")}<div class="main-column">${interviewContents(screen)}<div>${small("К сохранённому делу", "back-report")}</div></div>`;
 }
@@ -485,6 +493,8 @@ function attachReport(screen: ReportView | InterviewView, season: CareerSeason) 
     draw,
     draft: (previous, next) => {
       if (screen.kind === "report") saveDraft(screen, season.id, screen.round, `${screen.round}:missing-report`, previous, next);
+      // Unlike a live football case, the archived exercise remains editable after advancing the round.
+      else saveDraft(screen, screen.review.seasonId, undefined, interviewDraftKey(screen.review), previous, next);
     },
     submit: data => {
       if (screen.kind !== "report") return;
@@ -514,7 +524,7 @@ function draw() {
     if (action === "away" || action === "scout") startTask(s, action);
     else if (action === "derby" || action === "lab") startWork(s, action);
     else if (action === "report") startReport(s);
-    else if (action === "interview" && screen.kind === "review" && screen.review.kind === "missing-report") navigate({ kind: "interview", review: screen.review, draft: workEditor(), tried: false });
+    else if (action === "interview" && screen.kind === "review" && screen.review.kind === "missing-report") startInterview(screen.review);
     else if (action === "back-report" && screen.kind === "interview") navigate({ kind: "review", review: screen.review });
     else if (action === "last") navigate({ kind: "match", round: s.played });
     else if (action === "latest-review") {

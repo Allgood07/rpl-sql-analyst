@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { chooseClub } from './choose-club';
 
 test('Аудит выездов: неполный отчёт, два решения, доказательство, тур и архив', async ({ page }) => {
@@ -84,4 +84,121 @@ WHERE m.away_team='${opponent}' GROUP BY m.match_id ORDER BY m.match_id;`;
   await b('Папка аналитика').click();
   await b('Открыть разбор').click();
   await expect(h('Сохранённый аудит')).toBeVisible();
+});
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const sql = (page: Page) => page.getByRole('textbox', { name: 'Твой SQL-запрос' });
+
+async function startProbe(page: Page) {
+  await page.getByRole('radio', { name: 'Учу SQL' }).check();
+  await page.getByLabel('Код сезона (необязательно)').fill('v1-probe1');
+  await button(page, 'Начать сезон').click();
+  await button(page, 'Открыть аудит отчёта').click();
+}
+
+async function prepareComparison(page: Page) {
+  const opponent = (await page.locator('.coach').innerText()).match(/соперник «([^»]+)»/)![1];
+  await button(page, 'Запустить отчёт стажёра').click();
+  await page.getByRole('radio', { name: 'Выезд, в котором соперник не забил.' }).check();
+  await button(page, 'Проверить предположение').click();
+  await button(page, 'Исправить отчёт').click();
+  await sql(page).fill(`SELECT match_id,round_no,home_team,away_goals FROM matches WHERE away_team='${opponent}';`);
+  await button(page, 'Запустить запрос').click();
+  await expect(button(page, 'Сравнить отчёты')).toBeEnabled();
+}
+
+for (const width of [390, 1280]) {
+  test(`Сравнение на ${width} px: Enter фокусирует отчёт игрока при открытой помощи`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/#career');
+    await chooseClub(page, 'Динамо');
+    await startProbe(page);
+    await button(page, 'Разобранный пример').click();
+    await button(page, 'Выполнить тренировочное сравнение').click();
+    const training = page.locator('#training-comparison');
+    await expect(training.getByRole('table')).toHaveCount(3);
+    await prepareComparison(page);
+    await button(page, 'Сравнить отчёты').press('Enter');
+    const player = page.locator('#report-comparison');
+    const playerHeading = player.getByRole('heading', { level: 2 });
+    await expect(playerHeading).toBeFocused();
+    await expect(playerHeading).toBeInViewport({ ratio: 1 });
+    await expect(playerHeading).toHaveText('Сравнение моего отчёта с отчётом стажёра');
+    await expect(page.locator('#report-comparison')).toHaveCount(1);
+    await expect(training.getByRole('heading', { name: 'Тренировочное сравнение' })).toBeVisible();
+    await expect(training.getByText(/Полный отчёт опровергает вывод/)).toBeVisible();
+    await expect(player.getByText(/Отчёты совпали/)).toBeVisible();
+    await expect(button(page, 'Скрыть помощь')).toBeVisible();
+  });
+}
+
+async function saveProbe(page: Page) {
+  await prepareComparison(page);
+  await button(page, 'Сравнить отчёты').click();
+  await page.getByRole('radio', { name: /полный календарь подтверждает/ }).check();
+  await button(page, 'Отправить записку').click();
+  await expect(page.getByRole('heading', { name: 'Сохранённый аудит' })).toBeVisible();
+}
+
+async function openProbeInterview(page: Page) {
+  await button(page, 'Открыть сравнение отчётов').click();
+  await button(page, 'Попробовать без футбола').click();
+}
+
+async function interviewArchiveSnapshot(page: Page) {
+  return {
+    note: await page.locator('.review-body').innerText(),
+    queries: await page.locator('pre[aria-label]').allTextContents(),
+    results: await page.locator('#report-comparison').getByRole('table').allInnerTexts(),
+  };
+}
+
+test('Черновик собеседования: автосохранение текста по аудиту, без результата и с защитой от старой вкладки', async ({ page, context }) => {
+  await page.goto('/#career');
+  await chooseClub(page, 'Динамо');
+  await startProbe(page);
+  await saveProbe(page);
+  const archive = await interviewArchiveSnapshot(page);
+  await button(page, 'Попробовать без футбола').click();
+  const unfinished = '\nSELECT\n  ';
+  await sql(page).fill(unfinished);
+  await button(page, 'К сохранённому делу').click();
+  await button(page, 'Попробовать без футбола').click();
+  await expect(sql(page)).toHaveValue(unfinished, { timeout: 2000 });
+
+  const invalid = 'SELECT несуществующий_столбец FROM clients;';
+  await sql(page).fill(invalid);
+  await button(page, 'Запустить запрос').click();
+  await expect(page.getByText(/нет столбца/)).toBeVisible();
+  await page.reload();
+  await openProbeInterview(page);
+  await expect(sql(page)).toHaveValue(invalid);
+  await expect(page.locator('.editor + :is(.result, .feedback)')).toHaveCount(0);
+
+  const oldTab = await context.newPage();
+  await oldTab.goto('/#career');
+  await openProbeInterview(oldTab);
+  await expect(sql(oldTab)).toHaveValue(invalid);
+  const corrected = 'SELECT client_id, name FROM clients WHERE client_id NOT IN (SELECT client_id FROM orders);';
+  await sql(page).fill(corrected);
+  await button(page, 'Запустить запрос').click();
+  await expect(page.getByText('Результат верен: показаны клиенты без заказов.', { exact: true })).toBeVisible();
+  await sql(oldTab).fill('SELECT 0;');
+  await expect(oldTab.getByRole('alert')).toContainText('Этот черновик изменился в другой вкладке');
+  await oldTab.close();
+  await button(page, 'К сохранённому делу').click();
+  expect(await interviewArchiveSnapshot(page)).toEqual(archive);
+  await button(page, 'Попробовать без футбола').click();
+  await expect(sql(page)).toHaveValue(corrected);
+  await expect(page.locator('.editor + :is(.result, .feedback)')).toHaveCount(0);
+  await button(page, 'К сохранённому делу').click();
+  await button(page, 'К календарю клуба').click();
+  await expect(page.getByRole('heading', { name: 'Следующий матч · тур 4' })).toBeVisible();
+
+  // Same club, seed and round, but a new season and a different saved audit.
+  await button(page, 'Новый сезон').click();
+  await startProbe(page);
+  await saveProbe(page);
+  await button(page, 'Попробовать без футбола').click();
+  await expect(sql(page)).toHaveValue('');
 });

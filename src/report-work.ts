@@ -18,11 +18,14 @@ const starter = (view: ReportView) => internSql(view.opponent);
 const proofRow = (row: Cell[]) => `Матч ${esc(row[0])} · тур ${esc(row[1])} · ${esc(row[2])} · голы гостей: ${esc(row[3])}`;
 const issue = (view: ReportView) => `<p role="alert" class="feedback error" id="report-issue" tabindex="-1" ${view.issue ? "" : "hidden"}>${esc(view.issue ?? "")}</p>`;
 
-export function comparisonPanel(a: QueryResult, b: QueryResult, diff: ReportDiff, mine = "Мой отчёт") {
+function comparisonPanel(a: QueryResult, b: QueryResult, diff: ReportDiff, training = false) {
+  const id = training ? "training-report-comparison" : "report-comparison";
+  const title = training ? "Тренировочное сравнение" : "Сравнение моего отчёта с отчётом стажёра";
+  const mine = training ? "LEFT JOIN · тренировочный отчёт" : "Мой отчёт";
   const summary = diff.verdict === "refuted" ? "Полный отчёт опровергает вывод: был выезд без голов."
     : diff.verdict === "confirmed" ? "Отчёты совпали. Вывод подтвердился после сверки с полным календарём, но один отчёт по голам не мог его доказать."
     : "Сыгранных выездов пока нет. Пустой календарь не говорит, как соперник забивает в гостях.";
-  return `<section class="panel" id="report-comparison">${cardHeader("Сравнение отчётов", "Сопоставляем встречи по ID, а не по номеру строки.")}
+  return `<section class="panel" id="${id}">${cardHeader(title, "Сопоставляем встречи по ID, а не по номеру строки.")}
   <div class="portal-grid evidence-grid"><div>${renderQueryTable(a, "Отчёт стажёра")}</div><div>${renderQueryTable(b, mine)}</div></div>
   <p><b>Появилось матчей: ${diff.appeared.length}.</b> Выездов в полном отчёте: ${diff.played}. С голами: ${diff.scored}.</p>
   ${diff.appeared.length ? `<ul class="report-delta">${diff.appeared.map(row => `<li>${proofRow(row)}</li>`).join("")}</ul>` : ""}
@@ -41,7 +44,7 @@ function sample(view: ReportView) {
     <p>Теперь перенесём фильтр по стороне гола из <code>ON</code> в <code>WHERE</code>. У строки без события <code>venue</code> пустое и не равно <code>'away'</code>, поэтому эта встреча снова исчезнет:</p>
     <pre class="work-sql">${esc(SAMPLE_WHERE)}</pre>
     ${action(view.samplePending ? "Сравниваю…" : "Выполнить тренировочное сравнение", "sample", true, Boolean(view.samplePending))}
-    ${result ? `<div id="training-comparison">${result[0].ok && result[1].ok ? comparisonPanel(result[0], result[1], compareReports(result[0].rows ?? [], (result[1].rows ?? []).map(row => row.slice(0, 4))), "LEFT JOIN · тренировочный отчёт") : result.map(r => resultPanel(r)).join("")}${result[2] ? resultPanel(result[2], "Если фильтр перенести в WHERE") : ""}</div>` : ""}
+    ${result ? `<div id="training-comparison">${result[0].ok && result[1].ok ? comparisonPanel(result[0], result[1], compareReports(result[0].rows ?? [], (result[1].rows ?? []).map(row => row.slice(0, 4))), true) : result.map(r => resultPanel(r)).join("")}${result[2] ? resultPanel(result[2], "Если фильтр перенести в WHERE") : ""}</div>` : ""}
     </section>`;
 }
 
@@ -61,7 +64,7 @@ function inspect(view: ReportView) {
 
 function correction(view: ReportView) {
   const run = view.draft.run;
-  return `<section class="panel">${cardHeader("Восстанови список выездов", "Одна строка на каждый сыгранный выезд соперника, включая встречи без голов. Столбцы: ID матча, тур, хозяева, голы гостей — в этом порядке. Порядок строк и имена столбцов не важны.")}
+  return `<section class="panel" id="report-correction">${cardHeader("Восстанови список выездов", "Одна строка на каждый сыгранный выезд соперника, включая встречи без голов. Столбцы: ID матча, тур, хозяева, голы гостей — в этом порядке. Порядок строк и имена столбцов не важны.")}
     <p><code>matches</code>: <code>match_id</code>, <code>round_no</code>, <code>home_team</code>, <code>away_team</code>, <code>home_goals</code>, <code>away_goals</code>. <code>goal_events</code>: <code>event_id</code>, <code>match_id</code>, <code>round_no</code>, <code>scoring_team</code>, <code>venue</code>, <code>opponent</code>, <code>minute</code>.</p>
     </section>${editor(view.draft.sql, view.draft.pending ? "Выполняю…" : "Запустить запрос", run ? resultPanel(run.result, "Мой отчёт") : "")}
     <div class="career-actions">${run?.result.correct ? action("Сравнить отчёты", "compare") : ""}${action("К отчёту стажёра", "inspect", true)}</div>${issue(view)}`;
@@ -105,8 +108,15 @@ export function bindReport(root: HTMLElement, view: ReportView | InterviewView, 
     view.stage = stage;
     view.issue = undefined;
     repaint();
-    const heading = root.querySelector<HTMLElement>("#report-comparison h2, section.panel:has(#report-diagnosis) h2, .panel:has(+ .panel .editor) h2");
-    if (heading) { heading.tabIndex = -1; heading.focus(); }
+    const selector = stage === "compare" ? "#report-comparison h2"
+      : stage === "fix" ? "#report-correction h2" : "section.panel:has(#report-diagnosis) h2";
+    const heading = root.querySelector<HTMLElement>(selector);
+    if (!heading) return;
+    heading.tabIndex = -1;
+    if (stage === "compare") {
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "center" });
+    } else heading.focus();
   };
   const showIssue = (text: string) => {
     if (view.kind !== "report") return;
