@@ -1,8 +1,35 @@
 # Реестр клубных эмблем
 
-Проверено 14 декабря 2026 г. Это реестр источников, а не лицензия. Здесь отдельно указано, где клуб показывает актуальный знак, и что известно о праве **показывать его в публичной бесплатной игре и распространять файл в её публичном репозитории**. Ни для одного из 16 клубов такое разрешение не подтверждено. Файлы официальных эмблем в репозиторий не добавлены.
+## Локальный набор
 
-| Клуб | Официальный источник актуального знака | Условия и чего не хватает | Атрибуция | В игре |
+В `src/local-club-emblems/` этой рабочей копии лежат 16 прозрачных PNG без изменений. Источник — сторонний каталог `luukhopman/football-logos`, а не клубы. Сезон ниже обозначает версию из каталога, а не дату утверждения эмблемы. Наличие файла на GitHub не подтверждает право на публикацию.
+
+| Клуб | Локальный файл | Версия и точный источник | Публичное использование и распространение |
+| --- | --- | --- | --- |
+| ЦСКА | `cska.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/CSKA%20Moscow.png) | Не подтверждено |
+| Рубин | `rubin.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/Rubin%20Kazan.png) | Не подтверждено |
+| Динамо Москва | `dynamo.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/Dynamo%20Moscow.png) | Не подтверждено |
+| Спартак Москва | `spartak.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/Spartak%20Moscow.png) | Не подтверждено |
+| Зенит | `zenit.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/Zenit%20St.%20Petersburg.png) | Не подтверждено |
+| Ростов | `rostov.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/FC%20Rostov.png) | Не подтверждено |
+| Локомотив Москва | `lokomotiv.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/Lokomotiv%20Moscow.png) | Не подтверждено |
+| Краснодар | `krasnodar.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/FC%20Krasnodar.png) | Не подтверждено |
+| Ахмат | `akhmat.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/Akhmat%20Grozny.png) | Не подтверждено |
+| Оренбург | `orenburg.png` | [2024/25](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2024-25/Russia%20-%20Premier%20Liga/FC%20Orenburg.png) | Не подтверждено |
+| Крылья Советов | `krylia.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/Krylya%20Sovetov%20Samara.png) | Не подтверждено |
+| Пари НН | `pari-nn.png` | [2025/26, щит «ПАРИ НН»](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/FC%20Pari%20Nizhniy%20Novgorod.png) | Не подтверждено |
+| Урал | `ural.png` | [2023/24](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2023-24/Russia%20-%20Premier%20Liga/Ural%20Yekaterinburg.png) | Не подтверждено |
+| Сочи | `sochi.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/FC%20Sochi.png) | Не подтверждено |
+| Балтика | `baltika.png` | [2025/26](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2025-26/Russia%20-%20Premier%20Liga/Baltika%20Kaliningrad.png) | Не подтверждено |
+| Факел | `fakel.png` | [2024/25](https://raw.githubusercontent.com/luukhopman/football-logos/2a3978f0b4730645c205d855a4bda54c161183e9/history/2024-25/Russia%20-%20Premier%20Liga/Fakel%20Voronezh.png) | Не подтверждено |
+
+Git игнорирует `src/local-club-emblems/`. Сборка из чистого клона не содержит этих PNG и сразу показывает игровые значки. Локальная `dist/`, собранная с этим набором, тоже не предназначена для публикации.
+
+## Проверка официальных источников
+
+Проверено 14 декабря 2026 г. Это реестр источников, а не лицензия. Здесь отдельно указано, где клуб показывает актуальный знак, и что известно о праве **показывать его в публичной бесплатной игре и распространять файл в её публичном репозитории**. Ни для одного из 16 клубов такое разрешение не подтверждено.
+
+| Клуб | Официальный источник актуального знака | Условия и чего не хватает | Атрибуция | В чистой копии Git |
 | --- | --- | --- | --- | --- |
 | ЦСКА | [Брендбук ПФК ЦСКА](https://pfc-cska.com/ru/press-sluzhba/brandbook/), «Полное изображение логотипа» | Скачать знак можно. [Соглашение, пп. 7.2, 7.6](https://pfc-cska.com/ru/documents/polzovatelskoe-soglashenie/) требует предварительного письменного согласия для публичного показа и использования логотипа с оговорёнными в соглашении исключениями. Подходящего согласия нет. | Согласовать с правообладателем. | Игровой значок |
 | Рубин | [Шапка сайта ФК «Рубин»](https://www.rubin-kazan.ru/) | [Раздел «Для СМИ»](https://www.rubin-kazan.ru/media/accreditation/) описывает аккредитацию, не разрешение на встраивание эмблемы. Нужны условия от правообладателя для игры и репозитория. | Для игры не указана. | Игровой значок |
@@ -23,4 +50,4 @@
 
 ## Когда появится разрешение
 
-Зафиксируйте его источник, объём прав и требования к атрибуции в строке клуба. Только затем добавьте разрешённый файл и локальный импорт Vite `?url` в `src/club-emblem.ts`. Проверьте требования клуба к варианту знака и фону. Пока файл недоступен или не загрузился, интерфейс показывает игровой значок. Во время игры обращения к сайтам клубов не нужны.
+До решения о публикации не добавляйте PNG или локальную `dist/` в Git и не загружайте их на Pages вручную. Если появится разрешение, отдельно зафиксируйте источник, вариант знака, объём прав и требования к атрибуции. Файлы, которые отсутствуют при сборке или не декодируются в браузере, заменяются игровыми значками. Во время игры обращения к сайтам клубов или каталогу не нужны.
