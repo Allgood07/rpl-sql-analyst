@@ -1,6 +1,7 @@
 import { FIRST_HALF_LAST_MINUTE, GOAL_EVENTS, GOAL_EVENT_COLUMNS, halfForMinute, MATCH_COLUMNS, MATCHES, PLAYED_ROUNDS, SEASON_TOTAL_ROUNDS, TEAMS, type LessonId } from "./lesson";
 import { academyNotes, sumExample } from "./academy-rules";
-import { badge, clubPicker, readClub, rememberClub } from "./club-ui";
+import { clubPicker, readClub, rememberClub } from "./club-ui";
+import { clubEmblem, watchClubEmblems } from "./club-emblem";
 import type { Club } from "./season";
 
 import { cardHeader, editor, esc, renderQueryTable, restoreEditorFocus, rowsTable } from "./sql-ui";
@@ -169,16 +170,16 @@ function goalEventsPanel(compact = false) {
   return `<section class="panel">${cardHeader("События голов", `${GOAL_EVENTS.length} строк · каждая строка — один гол`)}${goalEventsTable()}<div class="notice" style="margin-top:12px"><span class="notice-icon">i</span> Счёт и минуты событий вымышлены и согласованы с учебными матчами.</div>${compact?"":`<div class="row-question"><b>Как читать эту таблицу:</b> у каждого гола указаны автор команды, сторона матча и минута.</div>`}</section>`;
 }
 function coachCard() {
- return `<section class="coach"><div class="coach-head">${badge(academyClub)}<div><b>Тренер · ${clubName()}</b><small>СООБЩЕНИЕ ПЕРЕД ВЫЕЗДОМ</small></div></div><blockquote>«Перед следующим выездом хочу понять, как мы играем в гостях. Покажи соперника и число голов команды „${clubName()}“ в каждом из наших выездных матчей. Потом скажи: мы забивали в каждом выезде или нет?»</blockquote></section>`;
+ return `<section class="coach"><div class="coach-head">${clubEmblem(academyClub)}<div><b>Тренер · ${clubName()}</b><small>СООБЩЕНИЕ ПЕРЕД ВЫЕЗДОМ</small></div></div><blockquote>«Перед следующим выездом хочу понять, как мы играем в гостях. Покажи соперника и число голов команды „${clubName()}“ в каждом из наших выездных матчей. Потом скажи: мы забивали в каждом выезде или нет?»</blockquote></section>`;
 }
 function minuteCoachCard() {
- return `<section class="coach"><div class="coach-head">${badge(academyClub)}<div><b>Тренер · ${clubName()}</b><small>МИССИЯ 02 · ГОЛЫ ПО МИНУТАМ</small></div></div><blockquote>«Насколько часто команда „${clubName()}“ забивает в самом начале выездных матчей? Посчитай голы, забитые с <strong>1-й по 15-ю минуту</strong>, и подготовь короткий вывод.»</blockquote></section>`;
+ return `<section class="coach"><div class="coach-head">${clubEmblem(academyClub)}<div><b>Тренер · ${clubName()}</b><small>МИССИЯ 02 · ГОЛЫ ПО МИНУТАМ</small></div></div><blockquote>«Насколько часто команда „${clubName()}“ забивает в самом начале выездных матчей? Посчитай голы, забитые с <strong>1-й по 15-ю минуту</strong>, и подготовь короткий вывод.»</blockquote></section>`;
 }
 function sumCoachCard() {
- return `<section class="coach"><div class="coach-head">${badge(academyClub)}<div><b>Тренер · ${clubName()}</b><small>МИССИЯ 03 · СКОЛЬКО ГОЛОВ ВСЕГО</small></div></div><blockquote>«Подведи итог по сыгранным турам: сколько голов команда „${clubName()}“ забила во всех выездных матчах вместе? Хочу знать общее число голов за эти матчи.»</blockquote></section>`;
+ return `<section class="coach"><div class="coach-head">${clubEmblem(academyClub)}<div><b>Тренер · ${clubName()}</b><small>МИССИЯ 03 · СКОЛЬКО ГОЛОВ ВСЕГО</small></div></div><blockquote>«Подведи итог по сыгранным турам: сколько голов команда „${clubName()}“ забила во всех выездных матчах вместе? Хочу знать общее число голов за эти матчи.»</blockquote></section>`;
 }
 function halvesCoachCard() {
- return `<section class="coach"><div class="coach-head">${badge(academyClub)}<div><b>Тренер · ${clubName()}</b><small>МИССИЯ 04 · ГОЛЫ ПО ТАЙМАМ</small></div></div><blockquote>«За сыгранные туры в каком тайме команда „${clubName()}“ забила больше голов — в первом или во втором? Или поровну? Учти все голы, забитые нашей командой, и дома, и в гостях.»</blockquote></section>`;
+ return `<section class="coach"><div class="coach-head">${clubEmblem(academyClub)}<div><b>Тренер · ${clubName()}</b><small>МИССИЯ 04 · ГОЛЫ ПО ТАЙМАМ</small></div></div><blockquote>«За сыгранные туры в каком тайме команда „${clubName()}“ забила больше голов — в первом или во втором? Или поровну? Учти все голы, забитые нашей командой, и дома, и в гостях.»</blockquote></section>`;
 }
 function sidePanels() { return `<section class="panel">${cardHeader("Мини-словарь", "Поля, которые помогут прочитать таблицу.")}${dictionary()}</section><section class="panel"><div class="panel-label">КАК ЧИТАТЬ ЗАПРОС</div><div class="example-box"><code>WHERE</code> оставляет подходящие строки. <code>SELECT</code> задаёт, какие столбцы показать.</div></section>`; }
 function renderResult(result: QueryResult | null | undefined, demonstration = false, run?: ExecutedQuery | null) {
@@ -220,7 +221,7 @@ function home() {
  const halvesStarted = game.halves.step !== "home";
  const halvesUnlocked = game.sum.completedOnce || halvesStarted || halvesDone;
  const completed = LESSON_ORDER.filter(id => game[id].completedOnce).length;
- return `${seasonComplete() ? finishBanner() : ""}<section class="hero"><div><div class="eyebrow">СИМУЛЯТОР РАБОТЫ АНАЛИТИКА · УРОКИ SQL</div><h1>Аналитика<br>${clubName()}</h1><p class="lead">Разбирай футбольные вопросы на примерах, а затем сам пиши запросы к учебной базе.</p><button class="button" id="start-lesson">${awayDone?'Открыть сохранённый разбор':'Начать первую миссию'} <span aria-hidden="true">→</span></button></div><div class="hero-art"><span class="art-caption">УЧЕБНЫЙ СЕЗОН · 20 ТУРОВ</span><div class="stadium-lines"><div class="pitch-line"></div><div class="pitch-circle"></div></div><div class="match-chip">${badge(academyClub)} <b>↗</b> АНАЛИТИКА</div><div class="hero-art-foot"><span>АНАЛИТИЧЕСКИЙ ОТДЕЛ</span><span>БЕЗ ТАЙМЕРА</span></div></div></section>
+ return `${seasonComplete() ? finishBanner() : ""}<section class="hero"><div><div class="eyebrow">СИМУЛЯТОР РАБОТЫ АНАЛИТИКА · УРОКИ SQL</div><h1>Аналитика<br>${clubName()}</h1><p class="lead">Разбирай футбольные вопросы на примерах, а затем сам пиши запросы к учебной базе.</p><button class="button" id="start-lesson">${awayDone?'Открыть сохранённый разбор':'Начать первую миссию'} <span aria-hidden="true">→</span></button></div><div class="hero-art"><span class="art-caption">УЧЕБНЫЙ СЕЗОН · 20 ТУРОВ</span><div class="stadium-lines"><div class="pitch-line"></div><div class="pitch-circle"></div></div><div class="match-chip">${clubEmblem(academyClub)} <b>↗</b> ${clubName()}</div><div class="hero-art-foot"><span>АНАЛИТИЧЕСКИЙ ОТДЕЛ</span><span>БЕЗ ТАЙМЕРА</span></div></div></section>
  <div class="home-grid"><div class="main-column"><article class="mission-card"><div class="mission-head"><div class="mission-title"><div class="mission-icon">01</div><div><div class="eyebrow">МИССИЯ · SQL ОСНОВЫ</div><h2 style="margin:5px 0 0">Первый выезд</h2></div></div><span class="status ${awayDone?'done':''}">${awayDone?'Разбор готов':'Новое'}</span></div><p>Покажи тренеру соперников и голы команды «${clubName()}» в гостевых матчах. Сначала разберёшь пример на домашних играх.</p><div class="opponent-row"><span>Команды</span><b>${TEAMS.length}</b></div><div class="opponent-row"><span>Сыграно</span><b>${PLAYED_ROUNDS} из ${SEASON_TOTAL_ROUNDS} туров · ${MATCHES.length} матчей</b></div><div class="opponent-row"><span>Ориентир</span><b>Около 10 минут</b></div></article>
  <article class="mission-card"><div class="mission-head"><div class="mission-title"><div class="mission-icon">02</div><div><div class="eyebrow">МИССИЯ · СОБЫТИЯ ГОЛОВ</div><h2 style="margin:5px 0 0">Гол с первых минут</h2></div></div><span class="status ${minuteDone?'done':''}">${!minuteUnlocked?'Закрыта':minuteDone?'Разбор готов':minuteStarted?'В работе':'Новое'}</span></div><p>Научись считать голы и отбирать их по минутам. Пример и задание открываются после первого разбора.</p><div class="opponent-row"><span>Данные</span><b>${GOAL_EVENTS.length} событий голов</b></div><button class="button small" id="start-minutes" ${minuteUnlocked?'':'disabled'}>${!minuteUnlocked?'Сначала первая миссия':minuteDone?'Открыть разбор':minuteStarted?'Продолжить миссию':'Начать миссию'} →</button></article>
  <article class="mission-card"><div class="mission-head"><div class="mission-title"><div class="mission-icon">03</div><div><div class="eyebrow">МИССИЯ · СУММА</div><h2 style="margin:5px 0 0">Сколько голов всего?</h2></div></div><span class="status ${sumDone?'done':''}">${!sumUnlocked?'Закрыта':sumDone?'Разбор готов':sumStarted?'В работе':'Новое'}</span></div><p>Разберись, чем сумма голов отличается от числа матчей, и посчитай общий результат выездов команды «${clubName()}».</p><button class="button small" id="start-sum" ${sumUnlocked?'':'disabled'}>${!sumUnlocked?'Сначала вторая миссия':sumDone?'Открыть разбор':sumStarted?'Продолжить миссию':'Начать миссию'} →</button></article>
@@ -498,7 +499,7 @@ function renderRoute() {
    app.firstElementChild?.insertAdjacentHTML("beforeend", `<p class="side-note">Старые разборы Академии доступны, когда выбран ЦСКА.</p>`);
   }
  } else {
-  clubContext.innerHTML = `${badge(club)} <b>Клуб: ${esc(club)}</b> <button class="button secondary small" id="change-club">Сменить клуб</button>`;
+  clubContext.innerHTML = `${clubEmblem(club)} <b>Клуб: ${esc(club)}</b> <button class="button secondary small" id="change-club">Сменить клуб</button>`;
   $("#change-club", clubContext)?.addEventListener("click", () => { choosingClub = true; renderRoute(); $("h1", app)?.focus(); });
   if (location.hash === "#academy") openAcademy(club);
   else if (location.hash === "#career") mountCareer(app, club);
@@ -508,5 +509,6 @@ function renderRoute() {
  if (heading) heading.tabIndex = -1;
  window.scrollTo(0, 0);
 }
+watchClubEmblems();
 window.addEventListener("hashchange", () => { choosingClub = false; renderRoute(); });
 renderRoute();

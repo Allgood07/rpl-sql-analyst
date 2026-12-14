@@ -3,7 +3,7 @@ import type { CareerCheck } from "./career-rules";
 import { advanceRound, clubFixture, comparisonSeed, FIRST_PLAYED, newSeed, opponentOf, parseSeed, playedSlice, ROUND_COUNT, type Club, type Fixture, type SeasonPosition } from "./season";
 import { isRunCurrent, runSql, type QueryResult } from "./sql-client";
 import { cardHeader, editor, esc, renderQueryTable, restoreEditorFocus, rowsTable } from "./sql-ui";
-import { badge } from "./club-ui";
+import { clubEmblem } from "./club-emblem";
 
 type Mode = "learn" | "direct";
 type CareerSeason = SeasonPosition & { id: string; mode: Mode; drafts: Record<string, string>; matchReviews: Record<number, string> };
@@ -105,7 +105,7 @@ const careerTitle = (title: string, sub: string) => `<header class="career-title
 const meta = (s: CareerSeason) => `Клуб: ${esc(s.club)} · Код сезона: <code>${esc(s.seed)}</code> · Сыграно туров: ${s.played} из ${ROUND_COUNT}`;
 
 function clubsVs(match: Fixture) {
-  return `<div class="club-versus"><div>${badge(match.home)} <b>${esc(match.home)}</b><small>дома</small></div><div>${badge(match.away)} <b>${esc(match.away)}</b><small>в гостях</small></div></div>`;
+  return `<div class="club-versus"><div>${clubEmblem(match.home)} <b>${esc(match.home)}</b><small>дома</small></div><div>${clubEmblem(match.away)} <b>${esc(match.away)}</b><small>в гостях</small></div></div>`;
 }
 function navigate(next: Screen) {
   if (next.kind === "board" || next.kind === "folder") refreshModel();
@@ -176,7 +176,7 @@ function taskUi(task: Task, s: CareerSeason) {
   const example = EXAMPLES[task.check.kind];
   const teaching = task.demo === example.sql;
   const current = isRunCurrent(task.run, task.draft) && !task.pending;
-  const question = `<section class="coach"><div class="coach-head"><div>${badge(s.club)}</div><div><b>Штаб команды «${esc(s.club)}»</b><small>СЫГРАНО ТУРОВ: ${task.round}</small></div></div><blockquote>${esc(taskQuestion(task.check))}</blockquote></section>`;
+  const question = `<section class="coach"><div class="coach-head"><div>${clubEmblem(s.club)}</div><div><b>Штаб команды «${esc(s.club)}»</b><small>СЫГРАНО ТУРОВ: ${task.round}</small></div></div><blockquote>${esc(taskQuestion(task.check))}</blockquote></section>`;
   let main: string;
   if (task.screen === "note" && current && task.run) {
     const choices = noteChoices(task.check, task.run.result);

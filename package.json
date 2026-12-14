@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "test:season": "playwright test tests/season.spec.ts tests/academy-data.spec.ts",
-    "test:smoke": "playwright test tests/first-mission.spec.ts tests/career.spec.ts"
+    "test:smoke": "playwright test tests/first-mission.spec.ts tests/career.spec.ts tests/club-emblems.spec.ts"
   },
   "dependencies": {
     "sql.js": "^1.17.0"

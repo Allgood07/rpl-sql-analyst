@@ -20,7 +20,11 @@ a.button{display:inline-block;text-decoration:none}
 .club-option{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid var(--line);padding:8px;border-radius:8px;font-size:13px;cursor:pointer}
 .club-option:has(input:checked){background:#e8f1e8;border-color:#77a98b}
 .club-option span:last-child{overflow-wrap:anywhere}
-.club-badge{display:inline-grid;place-items:center;width:38px;height:38px;background:var(--club-color);color:white;font-size:11px;font-weight:800;flex:0 0 auto;vertical-align:middle}
+.club-emblem{position:relative;display:inline-grid;width:38px;height:38px;flex:0 0 auto;vertical-align:middle}
+.club-badge{display:inline-grid;place-items:center;width:100%;height:100%;background:var(--club-color);color:white;font-size:11px;font-weight:800}
+.club-emblem-image{position:absolute;inset:0;width:100%;height:100%;padding:3px;object-fit:contain;background:#fffefa;border:1px solid #dfe2d9;border-radius:8px;visibility:hidden}
+.club-emblem[data-emblem="official"]>.club-badge{visibility:hidden}
+.club-emblem[data-emblem="official"]>.club-emblem-image{visibility:visible}
 .shape-shield{clip-path:polygon(0 0,100% 0,100% 70%,50% 100%,0 70%);padding-bottom:4px}.shape-round{border-radius:50%}.shape-square{border-radius:4px}.shape-diamond{clip-path:polygon(50% 0,100% 28%,100% 72%,50% 100%,0 72%,0 28%)}.shape-pill{border-radius:100px}
 .career-form input:not([type=radio]),.career-toolbar select{max-width:100%;min-width:0;padding:8px;border:1px solid #b2c1b6;border-radius:6px;color:var(--ink);background:white}
 .career-details summary,.career-layout summary{cursor:pointer;font-weight:700;font-size:14px}
