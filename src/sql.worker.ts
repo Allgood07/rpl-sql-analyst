@@ -7,6 +7,7 @@ import type { Club } from "./season";
 
 import { gradeCareer, type Cell } from "./career-rules";
 import { gradeDerby } from "./derby";
+import { gradeInterview, gradeReport, populateInterview } from "./missing-report";
 import type { QueryResult as QueryResponse, SqlRequest } from "./sql-client";
 import { populateSql } from "./sql-data";
 
@@ -119,7 +120,8 @@ async function execute(request: SqlRequest): Promise<QueryResponse> {
   const SQL = await initSqlJs({ locateFile: () => sqlWasmUrl });
   const db = new SQL.Database();
   try {
-    populateSql(db, "lesson" in request ? { matches: MATCHES, goals: GOAL_EVENTS } : request.slice);
+    if ("interview" in request) populateInterview(db);
+    else populateSql(db, "lesson" in request ? { matches: MATCHES, goals: GOAL_EVENTS } : request.slice);
 
     const statements = db.iterateStatements(sql);
     const first = statements.next();
@@ -144,9 +146,14 @@ async function execute(request: SqlRequest): Promise<QueryResponse> {
       const truncated = rows.length > MAX_ROWS;
       if (truncated) rows.pop();
 
+      if ("interview" in request) {
+        const feedback = gradeInterview(columns, rows, truncated);
+        return { ok: true, columns, rows, truncated, correct: !feedback, kind: feedback ? "query" : "correct", message: feedback ?? "Результат верен: показаны клиенты без заказов." };
+      }
       if ("slice" in request) {
         const feedback = !request.check ? null
           : request.check.kind === "derby" ? gradeDerby(request.check, request.slice, columns, rows, truncated)
+          : request.check.kind === "missing-report" ? gradeReport(request.check.opponent, request.slice, columns, rows, truncated)
           : gradeCareer(request.check, request.slice, columns, rows, truncated);
         const correct = Boolean(request.check && feedback === null);
         return { ok: true, columns, rows, truncated, correct, kind: correct ? "correct" : "query",

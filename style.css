@@ -40,5 +40,7 @@ a.button{display:inline-block;text-decoration:none}
 .career-page .table-wrap{max-height:350px}
 .evidence-grid{margin:14px 0}.evidence-grid>*{min-width:0}.evidence-grid tr:has(input){cursor:pointer}.evidence-grid tr:has(input:checked) td{background:#e8f1e8}
 .work-sql{white-space:pre-wrap;overflow-wrap:anywhere;background:#17231f;color:#eef5ee;border-radius:8px;padding:12px;font-size:13px}
+#report-diagnosis .button,#report-memo>.career-actions{margin-top:10px}.report-delta{padding-left:20px}
+@media(max-width:540px){:is(#report-comparison,#training-comparison) table{table-layout:fixed}:is(#report-comparison,#training-comparison) :is(th,td){padding:8px 5px;overflow-wrap:anywhere}}
 .work-finding{display:grid;gap:9px}.work-finding input,.work-finding textarea{width:100%;font:inherit;color:inherit;border:1px solid #b2c1b6;border-radius:8px;padding:8px}.work-finding button{justify-self:start}.finding-note{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:720px){.club-picker{grid-template-columns:repeat(2,minmax(0,1fr))}.portal-grid{grid-template-columns:minmax(0,1fr)}}
