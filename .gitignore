@@ -1,4 +1,5 @@
 node_modules/
 dist/
+/src/local-club-emblems/
 test-results/
 .DS_Store
