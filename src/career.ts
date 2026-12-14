@@ -10,25 +10,78 @@ type Review = { id: string; seasonId: string; seed: CareerSeason["seed"]; club: 
 type Run = { sql: string; stale: boolean; result: QueryResult };
 type Task = { kind: "task"; seasonId: string; round: number; check: CareerCheck; screen: "practice" | "example" | "note"; draft: string; demo: string; run: Run | null; demoRun: Run | null; version: number; pending: boolean; help: boolean; tried: number | null };
 type Experiment = { label: string; result?: QueryResult };
-type Screen = Task | { kind: "setup" | "board" | "folder" } | { kind: "review"; review: Review; experiment?: Experiment } | { kind: "match"; round: number; experiment?: Experiment };
+type Screen = (Task | { kind: "setup" | "board" | "folder" } | { kind: "review"; review: Review; experiment?: Experiment } | { kind: "match"; round: number; experiment?: Experiment }) & { saveIssue?: string };
 type Save = { active: string | null; seasons: CareerSeason[]; reviews: Review[] };
 
 const SAVE_KEY = "rpl-analyst-career-v1";
-function load(): Save {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? "null");
-    if (Array.isArray(saved?.seasons) && Array.isArray(saved?.reviews)) return saved;
-  } catch { /* A missing or unreadable save starts Career, not Academy, from scratch. */ }
-  return { active: null, seasons: [], reviews: [] };
+const emptySave = (): Save => ({ active: null, seasons: [], reviews: [] });
+function readSave(): Save {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (raw === null) return emptySave();
+  const saved = JSON.parse(raw);
+  if (!Array.isArray(saved?.seasons) || !Array.isArray(saved?.reviews)) throw new Error("Unreadable career save");
+  return saved;
 }
-const model = load();
-const save = () => localStorage.setItem(SAVE_KEY, JSON.stringify(model));
-const activeSeason = () => model.seasons.find(s => s.id === model.active);
+let model = emptySave();
+let activeId: string | null = null;
+const seasonById = (saved: Save, id: string | null) => saved.seasons.find(s => s.id === id);
+const activeSeason = () => seasonById(model, activeId);
 let root: HTMLElement;
 let view: Screen;
+const isVisible = (screen: Screen) => view === screen && location.hash === "#career";
+
+function refreshModel() {
+  try { model = readSave(); } catch { /* Keep the last readable view; a write will report the error. */ }
+  if (!activeSeason()) activeId = model.active;
+}
+
+class SaveConflict extends Error {}
+function currentSeason(saved: Save, id: string, round?: number) {
+  const season = seasonById(saved, id);
+  if (!season) throw new SaveConflict("Этот сезон больше недоступен. Обнови вкладку.");
+  if (round !== undefined && season.played !== round) {
+    throw new SaveConflict("В другой вкладке уже сыгран новый тур. Обнови вкладку. Если в редакторе есть новый текст, сначала скопируй его.");
+  }
+  return season;
+}
+
+function saveAlert(screen: Screen) {
+  return `<p class="feedback error" role="alert" id="career-save-alert" ${screen.saveIssue ? "" : "hidden"}>${esc(screen.saveIssue ?? "")}</p>`;
+}
+function setSaveIssue(screen: Screen, message?: string) {
+  screen.saveIssue = message;
+  const alert = isVisible(screen) ? root.querySelector<HTMLElement>("#career-save-alert") : null;
+  if (alert) { alert.hidden = !message; alert.textContent = message ?? ""; }
+}
+async function updateSave(screen: Screen, change: (saved: Save) => void) {
+  try {
+    // Serialize read/modify/write across tabs. Start from storage, never from a tab's view.
+    await navigator.locks.request(SAVE_KEY, () => {
+      const latest = readSave();
+      change(latest);
+      localStorage.setItem(SAVE_KEY, JSON.stringify(latest));
+      model = latest;
+    });
+    // Refreshing the snapshot does not change this tab's selected club.
+    if (screen.saveIssue) setSaveIssue(screen);
+    return true;
+  } catch (error) {
+    setSaveIssue(screen, error instanceof SaveConflict ? error.message : "Не удалось сохранить изменение. Обнови вкладку; если в редакторе есть новый текст, сначала скопируй его.");
+    return false;
+  }
+}
+const pendingActions = new WeakSet<Screen>();
+async function commitAction(screen: Screen, change: (saved: Save) => void, done: () => void) {
+  if (pendingActions.has(screen)) return;
+  pendingActions.add(screen);
+  try {
+    if (await updateSave(screen, change) && isVisible(screen)) done();
+  } finally { pendingActions.delete(screen); }
+}
 
 export function mountCareer(element: HTMLElement) {
   root = element;
+  refreshModel();
   view = { kind: activeSeason() ? "board" : "setup" };
   draw();
 }
@@ -46,6 +99,7 @@ function clubsVs(match: Fixture) {
   return `<div class="club-versus"><div>${badge(match.home)} <b>${esc(match.home)}</b><small>дома</small></div><div>${badge(match.away)} <b>${esc(match.away)}</b><small>в гостях</small></div></div>`;
 }
 function navigate(next: Screen) {
+  if (next.kind === "board" || next.kind === "folder") refreshModel();
   view = next;
   draw();
   root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
@@ -73,11 +127,11 @@ function preMatchReview(s: CareerSeason) {
   return [...model.reviews].reverse().find(r => r.seasonId === s.id && r.kind === "scout" && r.round === s.played);
 }
 function calendar(s: CareerSeason) {
-  const scores = new Map(playedSlice(s.seed, s.played).matches.map(row => [row[1], row]));
+  const scores = new Map(playedSlice(s.seed, s.played).matches.map(row => [row[0], row]));
   return `<details class="panel career-details"><summary>Календарь клуба</summary><ol class="fixture-list">${Array.from({ length: ROUND_COUNT }, (_, i) => {
     const round = i + 1;
     const fixture = clubFixture(s, round)!;
-    const score = scores.get(round);
+    const score = scores.get(fixture.id);
     return `<li>Тур ${round} · ${esc(fixture.home)} — ${esc(fixture.away)} · ${score ? `${score[4]}:${score[5]}` : "ещё не сыгран"}</li>`;
   }).join("")}</ol></details>`;
 }
@@ -128,7 +182,7 @@ function taskUi(task: Task, s: CareerSeason) {
     main = `${editor(task.draft, "Запустить запрос", actualResult(editorResult(task.run)))}<div class="career-actions" id="career-task-actions">${current ? button("Выбрать записку", "note") : ""}${small(task.help ? "Скрыть помощь" : "Открыть помощь", "help")}</div>
     ${task.help ? `<section class="panel">${cardHeader("Подсказки", "Открываются без штрафов.")}<ul>${example.hints.map(hint => `<li>${esc(hint)}</li>`).join("")}</ul>${small("Разобрать пример", "example")}</section>` : ""}`;
   }
-  return `${careerTitle(TITLES[task.check.kind], meta(s))}<div class="mission-layout career-layout"><div class="main-column">${question}${main}</div><aside class="side-column">${schema(task.check)}${small("К календарю клуба", "board")}</aside></div>`;
+  return `${careerTitle(TITLES[task.check.kind], meta(s))}<div class="mission-layout career-layout"><div class="main-column">${question}${main}${saveAlert(task)}</div><aside class="side-column">${schema(task.check)}${small("К календарю клуба", "board")}</aside></div>`;
 }
 
 function runEditor(task: Task, s: CareerSeason) {
@@ -156,14 +210,15 @@ function runEditor(task: Task, s: CareerSeason) {
 
 function saveNote(task: Task, s: CareerSeason, index: number) {
   const run = task.run;
-  if (!run || task.pending || !isRunCurrent(run, task.draft) || s.played !== task.round) return;
+  if (!run || task.pending || !isRunCurrent(run, task.draft)) return;
   const selected = noteChoices(task.check, run.result)[index];
   if (!selected?.correct) { task.tried = index; draw(); return; }
-  const review: Review = { id: crypto.randomUUID(), seasonId: s.id, seed: s.seed, club: s.club, round: s.played,
+  const review: Review = { id: crypto.randomUUID(), seasonId: task.seasonId, seed: s.seed, club: s.club, round: task.round,
     kind: task.check.kind, check: task.check, question: taskQuestion(task.check), sql: run.sql, result: run.result, note: selected.text };
-  model.reviews.push(review);
-  save();
-  navigate({ kind: "review", review });
+  void commitAction(task, saved => {
+    currentSeason(saved, task.seasonId, task.round);
+    saved.reviews.push(review);
+  }, () => navigate({ kind: "review", review }));
 }
 
 function reviewContents(review: Review) {
@@ -184,14 +239,18 @@ function folder() {
   return `${careerTitle("Папка аналитика", "Работы по всем клубам и сезонам. Записка закреплена за тем срезом, на котором была сделана.")}${[...model.reviews].reverse().map(r => `<section class="panel review-entry">${cardHeader(TITLES[r.kind], `${esc(r.club)} · ${esc(r.seed)} · после тура ${r.round}`)}${button("Открыть разбор", "latest-review", `data-id="${r.id}"`)}</section>`).join("") || '<p>Здесь появятся отправленные записки.</p>'}<div class="career-actions">${small("К календарю клуба", "board")}</div>`;
 }
 
-function play(s: CareerSeason, review: Review) {
+function play(s: CareerSeason, screen: Extract<Screen, { kind: "review" }>) {
+  const { review } = screen;
   if (s.id !== review.seasonId || review.kind !== "scout") return;
-  const next = advanceRound(s, review.round);
-  if (next === null) return;
-  s.played = next;
-  s.matchReviews[next] = review.id;
-  save();
-  navigate({ kind: "match", round: next });
+  void commitAction(screen, saved => {
+    const season = currentSeason(saved, review.seasonId, review.round);
+    const next = advanceRound(season, review.round);
+    if (next === null || !saved.reviews.some(r => r.id === review.id)) {
+      throw new SaveConflict("Нельзя сыграть этот тур с текущей запиской. Обнови вкладку.");
+    }
+    season.played = next;
+    season.matchReviews[next] = review.id;
+  }, () => navigate({ kind: "match", round: review.round + 1 }));
 }
 function matchUi(screen: Extract<Screen, {kind: "match"}>, s: CareerSeason) {
   const fixture = clubFixture(s, screen.round)!;
@@ -222,7 +281,7 @@ function draw() {
   if (!s && screen.kind !== "setup") { navigate({ kind: "setup" }); return; }
   const html = screen.kind === "setup" ? setup(s) : screen.kind === "board" ? board(s!) : screen.kind === "folder" ? folder()
     : screen.kind === "task" ? taskUi(screen, s!) : screen.kind === "review" ? reviewUi(screen, s) : screen.kind === "match" ? matchUi(screen, s!) : "";
-  root.innerHTML = `<div class="career-page"><nav class="career-nav" aria-label="Разделы игры"><a href="#home">На главную</a> <a href="#academy">Академия</a></nav>${html}</div>`;
+  root.innerHTML = `<div class="career-page"><nav class="career-nav" aria-label="Разделы игры"><a href="#home">На главную</a> <a href="#academy">Академия</a></nav>${screen.kind === "task" ? "" : saveAlert(screen)}${html}</div>`;
   for (const el of root.querySelectorAll<HTMLButtonElement>("[data-action]")) el.addEventListener("click", () => {
     if (view !== screen) return;
     const action = el.dataset.action;
@@ -240,7 +299,7 @@ function draw() {
     else if (action === "latest-review") {
       const review = model.reviews.find(review => review.id === el.dataset.id);
       if (review) navigate({ kind: "review", review });
-    } else if (screen.kind === "review" && action === "play") play(s, screen.review);
+    } else if (screen.kind === "review" && action === "play") play(s, screen);
     else if (screen.kind === "review" && action === "compare") {
       const seed = comparisonSeed(screen.review.seed);
       compare(screen, screen.review, seed, screen.review.round, `Другой сезон: ${seed} · тур ${screen.review.round}`);
@@ -264,25 +323,28 @@ function draw() {
     const club = CLUBS.find(([name]) => name === data.get("club"))?.[0];
     if (!club) return;
     const entered = String(data.get("seed") ?? "").trim();
-    let seed = entered ? parseSeed(entered) : newSeed();
-    if (!entered) while (model.seasons.some(s => s.seed === seed)) seed = newSeed();
-    if (!seed) {
+    const requested = entered ? parseSeed(entered) : null;
+    if (entered && !requested) {
       const alert = root.querySelector<HTMLElement>("#seed-error")!;
       alert.hidden = false;
       alert.textContent = "Код не распознан. Пример формата: v1-friend.";
       root.querySelector<HTMLElement>("#season-code")?.focus();
       return;
     }
-    const created: CareerSeason = { id: crypto.randomUUID(), club, seed, mode: data.get("mode") === "direct" ? "direct" : "learn", played: FIRST_PLAYED, drafts: {}, matchReviews: {} };
-    model.seasons.push(created);
-    model.active = created.id;
-    save();
-    navigate({ kind: "board" });
+    const id = crypto.randomUUID();
+    void commitAction(screen, saved => {
+      let seed = requested ?? newSeed();
+      if (!requested) while (saved.seasons.some(s => s.seed === seed)) seed = newSeed();
+      saved.seasons.push({ id, club, seed, mode: data.get("mode") === "direct" ? "direct" : "learn", played: FIRST_PLAYED, drafts: {}, matchReviews: {} });
+      saved.active = id;
+    }, () => { activeId = id; navigate({ kind: "board" }); });
   });
   root.querySelector<HTMLSelectElement>("#season-select")?.addEventListener("change", event => {
-    model.active = (event.target as HTMLSelectElement).value;
-    save();
-    navigate({ kind: "board" });
+    const id = (event.target as HTMLSelectElement).value;
+    void commitAction(screen, saved => {
+      currentSeason(saved, id);
+      saved.active = id;
+    }, () => { activeId = id; navigate({ kind: "board" }); });
   });
   if (screen.kind !== "task" || !s) return;
   const field = root.querySelector<HTMLTextAreaElement>("#sql-input");
@@ -295,10 +357,18 @@ function draw() {
       if (teaching) teaching.textContent = field.value === EXAMPLES[screen.check.kind].sql ? EXAMPLES[screen.check.kind].explanation : "Песочница: запусти свой текст на тренировочной базе.";
       root.querySelector(".career-layout .main-column > p.feedback.success")?.remove();
     } else {
-      screen.draft = field.value;
+      const previous = screen.draft;
+      const draft = screen.draft = field.value;
       if (screen.run) screen.run.stale = true;
-      s.drafts[`${screen.round}:${screen.check.kind}`] = screen.draft;
-      save();
+      const key = `${screen.round}:${screen.check.kind}`;
+      void updateSave(screen, saved => {
+        const season = currentSeason(saved, screen.seasonId, screen.round);
+        const stored = season.drafts[key] ?? "";
+        if (stored !== previous && stored !== draft) {
+          throw new SaveConflict("Этот черновик изменился в другой вкладке. Скопируй свой текст и обнови вкладку.");
+        }
+        season.drafts[key] = draft;
+      });
       root.querySelector('[data-action="note"]')?.remove();
     }
     const feedback = root.querySelector(".editor + .result + p.feedback, .editor + p.feedback");
