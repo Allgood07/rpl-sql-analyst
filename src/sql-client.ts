@@ -1,9 +1,9 @@
 import type { CareerCheck, Cell } from "./career-rules";
 import type { LessonId } from "./lesson";
-import type { SqlSlice } from "./season";
+import type { Club, SqlSlice } from "./season";
 
 export type QueryResult = { ok: boolean; kind: string; message: string; columns?: string[]; rows?: Cell[][]; truncated?: boolean; correct?: boolean };
-export type SqlTarget = { lesson: LessonId } | { slice: SqlSlice; check?: CareerCheck };
+export type SqlTarget = { lesson: LessonId; club: Club } | { slice: SqlSlice; check?: CareerCheck };
 export type SqlRequest = { sql: string } & SqlTarget;
 
 export function runSql(sql: string, target: SqlTarget): Promise<QueryResult> {

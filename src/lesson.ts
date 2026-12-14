@@ -1,5 +1,4 @@
 export type MatchRow = [number, number, string, string, number, number];
-export type ResultRow = [string, number];
 export type LessonId = "away" | "minutes" | "sum" | "halves";
 
 export const SEASON_TOTAL_ROUNDS = 30;
@@ -188,14 +187,6 @@ export const MATCHES: MatchRow[] = [
   [160, 20, "Урал", "Сочи", 2, 2],
 ];
 
-export const EXPECTED_AWAY: ResultRow[] = MATCHES
-  .filter(([, , , awayTeam]) => awayTeam === "ЦСКА")
-  .map(([, , homeTeam, , , awayGoals]) => [homeTeam, awayGoals]);
-
-export const EXPECTED_AWAY_GOALS_TOTAL = MATCHES
-  .filter(([, , , awayTeam]) => awayTeam === "ЦСКА")
-  .reduce((total, [, , , , , awayGoals]) => total + awayGoals, 0);
-
 export type GoalEvent = [number, number, number, string, "home" | "away", string, number];
 export const GOAL_EVENT_COLUMNS = ["event_id", "match_id", "round_no", "scoring_team", "venue", "opponent", "minute"] as const;
 
@@ -216,21 +207,3 @@ export const GOAL_EVENTS: GoalEvent[] = MATCHES.flatMap(([matchId, roundNo, home
 // В учебной модели нет добавленного времени: минуты 1–45 и 46–90.
 export const FIRST_HALF_LAST_MINUTE = 45;
 export const halfForMinute = (minute: number): 1 | 2 => minute <= FIRST_HALF_LAST_MINUTE ? 1 : 2;
-
-function goalsByHalf(scoringTeam?: string): [number, number][] {
-  const counts = [0, 0];
-  for (const [, , , team, , , minute] of GOAL_EVENTS) {
-    if (scoringTeam === undefined || team === scoringTeam) counts[halfForMinute(minute) - 1]++;
-  }
-  return [[1, counts[0]], [2, counts[1]]];
-}
-
-export const EXPECTED_CSKA_GOALS_BY_HALF = goalsByHalf("ЦСКА");
-export const ALL_GOALS_BY_HALF = goalsByHalf();
-
-export const EXPECTED_EARLY_HOME_GOALS = GOAL_EVENTS.filter(
-  ([, , , team, venue, , minute]) => team === "ЦСКА" && venue === "home" && minute >= 1 && minute <= 15,
-).length;
-export const EXPECTED_EARLY_AWAY_GOALS = GOAL_EVENTS.filter(
-  ([, , , team, venue, , minute]) => team === "ЦСКА" && venue === "away" && minute >= 1 && minute <= 15,
-).length;

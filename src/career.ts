@@ -1,8 +1,9 @@
 import { EXAMPLES, noteChoices, PRACTICE, taskQuestion, TITLES, type CareerTaskKind } from "./career-content";
 import type { CareerCheck } from "./career-rules";
-import { advanceRound, CLUBS, clubFixture, comparisonSeed, FIRST_PLAYED, newSeed, opponentOf, parseSeed, playedSlice, ROUND_COUNT, type Club, type Fixture, type SeasonPosition } from "./season";
+import { advanceRound, clubFixture, comparisonSeed, FIRST_PLAYED, newSeed, opponentOf, parseSeed, playedSlice, ROUND_COUNT, type Club, type Fixture, type SeasonPosition } from "./season";
 import { isRunCurrent, runSql, type QueryResult } from "./sql-client";
 import { cardHeader, editor, esc, renderQueryTable, restoreEditorFocus, rowsTable } from "./sql-ui";
+import { badge } from "./club-ui";
 
 type Mode = "learn" | "direct";
 type CareerSeason = SeasonPosition & { id: string; mode: Mode; drafts: Record<string, string>; matchReviews: Record<number, string> };
@@ -11,7 +12,7 @@ type Run = { sql: string; stale: boolean; result: QueryResult };
 type Task = { kind: "task"; seasonId: string; round: number; check: CareerCheck; screen: "practice" | "example" | "note"; draft: string; demo: string; run: Run | null; demoRun: Run | null; version: number; pending: boolean; help: boolean; tried: number | null };
 type Experiment = { label: string; result?: QueryResult };
 type Screen = (Task | { kind: "setup" | "board" | "folder" } | { kind: "review"; review: Review; experiment?: Experiment } | { kind: "match"; round: number; experiment?: Experiment }) & { saveIssue?: string };
-type Save = { active: string | null; seasons: CareerSeason[]; reviews: Review[] };
+type Save = { active: string | null; activeByClub?: Partial<Record<Club, string>>; seasons: CareerSeason[]; reviews: Review[] };
 
 const SAVE_KEY = "rpl-analyst-career-v1";
 const emptySave = (): Save => ({ active: null, seasons: [], reviews: [] });
@@ -24,15 +25,25 @@ function readSave(): Save {
 }
 let model = emptySave();
 let activeId: string | null = null;
+let careerClub: Club;
 const seasonById = (saved: Save, id: string | null) => saved.seasons.find(s => s.id === id);
-const activeSeason = () => seasonById(model, activeId);
+const clubSeasons = () => model.seasons.filter(s => s.club === careerClub);
+const activeSeason = () => clubSeasons().find(s => s.id === activeId);
+function saveActive(saved: Save, season: CareerSeason) {
+  saved.active = season.id;
+  (saved.activeByClub ??= {})[season.club] = season.id;
+}
 let root: HTMLElement;
 let view: Screen;
-const isVisible = (screen: Screen) => view === screen && location.hash === "#career";
+const isVisible = (screen: Screen) => view === screen && location.hash === "#career" && Boolean(root.querySelector(".career-page"));
 
 function refreshModel() {
   try { model = readSave(); } catch { /* Keep the last readable view; a write will report the error. */ }
-  if (!activeSeason()) activeId = model.active;
+  if (!activeSeason()) {
+    const seasons = clubSeasons();
+    const preferred = model.activeByClub?.[careerClub] ?? model.active;
+    activeId = (seasons.find(s => s.id === preferred) ?? seasons.at(-1))?.id ?? null;
+  }
 }
 
 class SaveConflict extends Error {}
@@ -79,8 +90,10 @@ async function commitAction(screen: Screen, change: (saved: Save) => void, done:
   } finally { pendingActions.delete(screen); }
 }
 
-export function mountCareer(element: HTMLElement) {
+export function mountCareer(element: HTMLElement, club: Club) {
   root = element;
+  if (club !== careerClub) activeId = null;
+  careerClub = club;
   refreshModel();
   view = { kind: activeSeason() ? "board" : "setup" };
   draw();
@@ -91,10 +104,6 @@ const small = (text: string, action: string, extra = "") => `<button class="butt
 const careerTitle = (title: string, sub: string) => `<header class="career-title"><div class="eyebrow">КАРЬЕРА · ВЫМЫШЛЕННЫЙ СЕЗОН</div><h1 tabindex="-1">${title}</h1><p class="lead">${sub}</p></header>`;
 const meta = (s: CareerSeason) => `Клуб: ${esc(s.club)} · Код сезона: <code>${esc(s.seed)}</code> · Сыграно туров: ${s.played} из ${ROUND_COUNT}`;
 
-function badge(club: Club) {
-  const [, mark, color, shape] = CLUBS.find(([name]) => name === club)!;
-  return `<span class="club-badge shape-${shape}" style="--club-color:${color}" aria-hidden="true">${mark}</span>`;
-}
 function clubsVs(match: Fixture) {
   return `<div class="club-versus"><div>${badge(match.home)} <b>${esc(match.home)}</b><small>дома</small></div><div>${badge(match.away)} <b>${esc(match.away)}</b><small>в гостях</small></div></div>`;
 }
@@ -107,18 +116,16 @@ function navigate(next: Screen) {
 }
 
 function setup(season?: CareerSeason) {
-  return `${careerTitle("Выбери клуб", "У всех клубов разные соперники. Это учебный сезон, не реальный календарь и не официальные эмблемы.")}
+  return `${careerTitle("Новый сезон", `Команда «${esc(careerClub)}». Это учебный сезон, не реальный календарь.`)}
   <form class="panel career-form" id="season-form">
-  <fieldset><legend>Клуб</legend><div class="club-picker">${CLUBS.map(([club]) => `<label class="club-option"><input type="radio" name="club" value="${esc(club)}" required ${club === season?.club ? "checked" : ""}>${badge(club)}<span>${esc(club)}</span></label>`).join("")}</div></fieldset>
-  ${small("Выбрать за меня", "random", 'type="button"')}
   <fieldset><legend>Как работать с SQL</legend><div class="career-actions"><label><input type="radio" name="mode" value="learn" ${season?.mode !== "direct" ? "checked" : ""}> Учу SQL</label><label><input type="radio" name="mode" value="direct" ${season?.mode === "direct" ? "checked" : ""}> Сразу к делу</label></div></fieldset>
   <label class="seed-label" for="season-code">Код сезона (необязательно)</label><input id="season-code" name="seed" maxlength="19" placeholder="Например: v1-friend" aria-describedby="seed-help"><p class="side-note" id="seed-help">Оставь поле пустым для нового кода. Формат: v1- и до 16 латинских букв или цифр. Совпадение кода даёт один календарь и события для любого клуба.</p>
   <div class="feedback error" role="alert" id="seed-error" hidden></div><div class="career-actions"><button class="button" type="submit">Начать сезон</button>${season ? small("Отмена", "board", 'type="button"') : ""}</div></form>`;
 }
 
 function seasonPicker(season: CareerSeason) {
-  if (model.seasons.length < 2) return "";
-  return `<label for="season-select">Мои сезоны</label><select id="season-select">${model.seasons.map(s => `<option value="${s.id}" ${s === season ? "selected" : ""}>${esc(s.club)} · ${esc(s.seed)} · сыграно ${s.played}</option>`).join("")}</select>`;
+  if (clubSeasons().length < 2) return "";
+  return `<label for="season-select">Мои сезоны</label><select id="season-select">${clubSeasons().map(s => `<option value="${s.id}" ${s === season ? "selected" : ""}>${esc(s.club)} · ${esc(s.seed)} · сыграно ${s.played}</option>`).join("")}</select>`;
 }
 function roundReview(s: CareerSeason, round: number) {
   return model.reviews.find(r => r.id === s.matchReviews[round]);
@@ -201,7 +208,7 @@ function runEditor(task: Task, s: CareerSeason) {
     if (demo) task.demoRun = run;
     else task.run = run;
     task.pending = false;
-    if (view !== task || location.hash !== "#career") return;
+    if (!isVisible(task)) return;
     const active = document.activeElement;
     draw();
     restoreEditorFocus(root, active);
@@ -236,7 +243,7 @@ function reviewUi(screen: Extract<Screen, { kind: "review" }>, s: CareerSeason |
   ${screen.experiment ? comparison(r, screen.experiment, false) : ""}`;
 }
 function folder() {
-  return `${careerTitle("Папка аналитика", "Работы по всем клубам и сезонам. Записка закреплена за тем срезом, на котором была сделана.")}${[...model.reviews].reverse().map(r => `<section class="panel review-entry">${cardHeader(TITLES[r.kind], `${esc(r.club)} · ${esc(r.seed)} · после тура ${r.round}`)}${button("Открыть разбор", "latest-review", `data-id="${r.id}"`)}</section>`).join("") || '<p>Здесь появятся отправленные записки.</p>'}<div class="career-actions">${small("К календарю клуба", "board")}</div>`;
+  return `${careerTitle("Папка аналитика", `Работы клуба «${esc(careerClub)}» по всем его сезонам. Записка закреплена за тем срезом, на котором была сделана.`)}${model.reviews.filter(r => r.club === careerClub).reverse().map(r => `<section class="panel review-entry">${cardHeader(TITLES[r.kind], `${esc(r.club)} · ${esc(r.seed)} · после тура ${r.round}`)}${button("Открыть разбор", "latest-review", `data-id="${r.id}"`)}</section>`).join("") || '<p>Здесь появятся отправленные записки.</p>'}<div class="career-actions">${small("К календарю клуба", "board")}</div>`;
 }
 
 function play(s: CareerSeason, screen: Extract<Screen, { kind: "review" }>) {
@@ -270,7 +277,7 @@ function compare(screen: Extract<Screen, {kind: "review" | "match"}>, review: Re
   const slice = playedSlice(seed, round);
   void runSql(review.sql, screen.kind === "match" ? { slice, check: review.check } : { slice }).then(result => {
     experiment.result = result;
-    if (screen !== view || location.hash !== "#career") return;
+    if (!isVisible(screen)) return;
     draw();
   });
 }
@@ -286,19 +293,12 @@ function draw() {
     if (view !== screen) return;
     const action = el.dataset.action;
     if (action === "board" || action === "folder" || action === "setup") { navigate({ kind: action }); return; }
-    if (action === "random") {
-      const clubs = root.querySelectorAll<HTMLInputElement>('input[name="club"]');
-      const selected = clubs[crypto.getRandomValues(new Uint32Array(1))[0] % clubs.length];
-      selected.checked = true;
-      selected.focus();
-      return;
-    }
     if (!s) return;
     if (action === "away" || action === "scout") startTask(s, action);
     else if (action === "last") navigate({ kind: "match", round: s.played });
     else if (action === "latest-review") {
       const review = model.reviews.find(review => review.id === el.dataset.id);
-      if (review) navigate({ kind: "review", review });
+      if (review?.club === careerClub) navigate({ kind: "review", review });
     } else if (screen.kind === "review" && action === "play") play(s, screen);
     else if (screen.kind === "review" && action === "compare") {
       const seed = comparisonSeed(screen.review.seed);
@@ -320,8 +320,7 @@ function draw() {
   form?.addEventListener("submit", event => {
     event.preventDefault();
     const data = new FormData(form);
-    const club = CLUBS.find(([name]) => name === data.get("club"))?.[0];
-    if (!club) return;
+    const club = careerClub;
     const entered = String(data.get("seed") ?? "").trim();
     const requested = entered ? parseSeed(entered) : null;
     if (entered && !requested) {
@@ -335,15 +334,15 @@ function draw() {
     void commitAction(screen, saved => {
       let seed = requested ?? newSeed();
       if (!requested) while (saved.seasons.some(s => s.seed === seed)) seed = newSeed();
-      saved.seasons.push({ id, club, seed, mode: data.get("mode") === "direct" ? "direct" : "learn", played: FIRST_PLAYED, drafts: {}, matchReviews: {} });
-      saved.active = id;
+      const season: CareerSeason = { id, club, seed, mode: data.get("mode") === "direct" ? "direct" : "learn", played: FIRST_PLAYED, drafts: {}, matchReviews: {} };
+      saved.seasons.push(season);
+      saveActive(saved, season);
     }, () => { activeId = id; navigate({ kind: "board" }); });
   });
   root.querySelector<HTMLSelectElement>("#season-select")?.addEventListener("change", event => {
     const id = (event.target as HTMLSelectElement).value;
     void commitAction(screen, saved => {
-      currentSeason(saved, id);
-      saved.active = id;
+      saveActive(saved, currentSeason(saved, id));
     }, () => { activeId = id; navigate({ kind: "board" }); });
   });
   if (screen.kind !== "task" || !s) return;

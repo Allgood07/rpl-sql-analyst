@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { changeClub, chooseClub } from './choose-club';
 
 test('Карьера: предматчевый разбор переживает тур и перезагрузку', async ({ page }) => {
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
   await page.goto('/');
+  await chooseClub(page, 'Рубин');
   await page.getByRole('link', { name: 'Карьера', exact: true }).click();
-  await page.getByRole('radio', { name: 'Рубин', exact: true }).check();
   await page.getByRole('radio', { name: 'Сразу к делу' }).check();
   await page.getByLabel('Код сезона (необязательно)').fill('v1-smoke');
   await click('Начать сезон');
@@ -49,8 +50,8 @@ const sqlField = (page: Page) => page.getByRole('textbox', { name: 'Твой SQL
 const club = 'Рубин';
 const seed = 'v1-finalqa';
 
-async function startSeason(page: Page, team: string, code: string) {
-  await page.getByRole('radio', { name: team, exact: true }).check();
+async function startSeason(page: Page, code: string) {
+  await expect(page.getByRole('heading', { name: 'Новый сезон', exact: true })).toBeVisible();
   await page.getByRole('radio', { name: 'Сразу к делу' }).check();
   await page.getByLabel('Код сезона (необязательно)').fill(code);
   await button(page, 'Начать сезон').click();
@@ -109,7 +110,8 @@ async function readReview(page: Page) {
 
 test('Календарь клуба показывает счёт SQLite по match_id, в том числе после тура', async ({ page }) => {
   await page.goto('/#career');
-  await startSeason(page, club, seed);
+  await chooseClub(page, club);
+  await startSeason(page, seed);
   const before = await calendarRows(page);
   const played = await clubMatchesInSql(page);
   expect(played).toHaveLength(3);
@@ -133,7 +135,8 @@ test('Календарь клуба показывает счёт SQLite по ma
 
 test('Черновик в старой вкладке не перезаписывает сезоны, активный клуб, тур и записку', async ({ page, context }) => {
   await page.goto('/#career');
-  await startSeason(page, club, seed);
+  await chooseClub(page, club);
+  await startSeason(page, seed);
   await submitScouting(page);
   const originalReview = await readReview(page);
   await button(page, 'К календарю клуба').click();
@@ -143,23 +146,22 @@ test('Черновик в старой вкладке не перезаписы�
   await button(oldTab, 'Сравнить команды').click();
   await expect(sqlField(oldTab)).toHaveValue('');
 
-  await button(page, 'Новый сезон').click();
-  await startSeason(page, 'Зенит', 'v1-otherseason');
-  const seasons = page.getByLabel('Мои сезоны');
-  await expect(seasons.getByRole('option')).toHaveCount(2);
-  const active = seasons.locator('option:checked');
-  await expect(active).toHaveText(/Зенит/);
+  await changeClub(page, 'Зенит');
+  await startSeason(page, 'v1-otherseason');
+  const seasonDetails = page.locator('.career-title .lead');
+  await expect(seasonDetails).toContainText('Клуб: Зенит · Код сезона: v1-otherseason');
 
   const draft = '-- черновик Рубина из второй вкладки';
   await sqlField(oldTab).fill(draft);
   await page.reload();
-  await expect(seasons.getByRole('option')).toHaveCount(2);
-  await expect(active).toHaveText(/Зенит/);
+  await expect(seasonDetails).toContainText('Клуб: Зенит · Код сезона: v1-otherseason');
+  await expect(oldTab.locator('#club-context')).toContainText('Клуб: Рубин');
   await button(page, 'Сравнить команды').click();
   await expect(sqlField(page)).toHaveValue('');
   await button(page, 'К календарю клуба').click();
 
-  await seasons.selectOption({ label: 'Рубин · v1-finalqa · сыграно 3' });
+  await changeClub(page, club);
+  await expect(seasonDetails).toContainText('Клуб: Рубин · Код сезона: v1-finalqa · Сыграно туров: 3');
   await button(page, 'Сравнить команды').click();
   await expect(sqlField(page)).toHaveValue(draft);
   await button(page, 'К календарю клуба').click();
@@ -173,8 +175,10 @@ test('Черновик в старой вкладке не перезаписы�
   await expect(sqlField(oldTab)).toHaveValue(`${draft}\nSELECT 1;`);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Следующий матч · тур 5' })).toBeVisible();
-  await expect(seasons.getByRole('option')).toHaveCount(2);
+  await expect(seasonDetails).toContainText('Клуб: Рубин · Код сезона: v1-finalqa');
   await button(page, 'Последний матч').click();
   await button(page, 'Открыть предматчевый разбор').click();
   expect(await readReview(page)).toEqual(originalReview);
+  await changeClub(page, 'Зенит');
+  await expect(seasonDetails).toContainText('Клуб: Зенит · Код сезона: v1-otherseason · Сыграно туров: 3');
 });

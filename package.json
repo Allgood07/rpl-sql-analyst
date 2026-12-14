@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "test:season": "playwright test tests/season.spec.ts",
+    "test:season": "playwright test tests/season.spec.ts tests/academy-data.spec.ts",
     "test:smoke": "playwright test tests/first-mission.spec.ts tests/career.spec.ts"
   },
   "dependencies": {

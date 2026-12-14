@@ -16,6 +16,7 @@ a.button{display:inline-block;text-decoration:none}
 .career-form fieldset,.career-page .choice-list{margin:0;min-inline-size:0;border:1px solid var(--line);border-radius:10px;padding:12px;max-width:100%}
 .career-form legend,.career-page .choice-list legend{font-size:13px;font-weight:700;padding:0 5px}
 .club-picker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.club-context:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:min(1160px,calc(100% - 48px));margin:14px auto 0;font-size:13px}
 .club-option{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid var(--line);padding:8px;border-radius:8px;font-size:13px;cursor:pointer}
 .club-option:has(input:checked){background:#e8f1e8;border-color:#77a98b}
 .club-option span:last-child{overflow-wrap:anywhere}

@@ -1,7 +1,9 @@
 /// <reference lib="webworker" />
 import initSqlJs from "sql.js";
 import sqlWasmUrl from "sql.js/dist/sql-wasm.wasm?url";
-import { ALL_GOALS_BY_HALF, EXPECTED_AWAY, EXPECTED_AWAY_GOALS_TOTAL, EXPECTED_CSKA_GOALS_BY_HALF, EXPECTED_EARLY_AWAY_GOALS, GOAL_EVENTS, MATCHES, type LessonId } from "./lesson";
+import { GOAL_EVENTS, MATCHES, type LessonId } from "./lesson";
+import { academyAnswers, acceptsAcademyResult, byHalf, sameRows } from "./academy-rules";
+import type { Club } from "./season";
 
 import { gradeCareer, type Cell } from "./career-rules";
 import type { QueryResult as QueryResponse, SqlRequest } from "./sql-client";
@@ -44,18 +46,17 @@ function minuteRange(sql: string): [number, number] | null {
   return null;
 }
 
-function sameRows(left: Cell[][], right: Cell[][]): boolean {
-  const keys = (rows: Cell[][]) => rows.map(row => JSON.stringify(row.map(String))).sort();
-  return JSON.stringify(keys(left)) === JSON.stringify(keys(right));
-}
-
-function explainWrongResult(lesson: LessonId, empty: boolean, sql: string, columns: string[], rows: Cell[][]): string {
+function explainWrongResult(lesson: LessonId, club: Club, answers: ReturnType<typeof academyAnswers>, sql: string, columns: string[], rows: Cell[][]): string {
+  const empty = rows.length === 0;
+  const name = `«${club}»`;
   if (lesson === "halves") {
-    if (empty) return "Запрос не вернул ни одной строки. Проверь, чьи события оставляет WHERE. Нужны голы ЦСКА и дома, и в гостях.";
-    if (rows.length === 1) return "Получилась одна строка. Где в результате видно отдельный итог для каждого тайма? В примере GROUP BY разделял события по таймам, а COUNT(*) считал строки внутри каждой группы.";
+    const team = equalityValue(sql, "scoring_team");
+    if (team && team.toLocaleUpperCase("ru-RU") !== club.toLocaleUpperCase("ru-RU")) return `Условие scoring_team отбирает команду «${team}». Для сравнения таймов нужны голы команды ${name}. Черновик сохранён.`;
+    if (empty) return `Запрос не вернул ни одной строки. Проверь, чьи события оставляет WHERE. Нужны голы команды ${name} и дома, и в гостях.`;
+    if (rows.length === 1 && answers.halves.length > 1) return "Получилась одна строка. Где в результате видно разбивку по таймам? В примере GROUP BY делил события на группы, а COUNT(*) считал строки внутри каждой группы.";
     if (columns.length !== 2) return `Сейчас столбцов: ${columns.length}. Для сравнения нужны два: номер тайма и число голов в этом тайме.`;
-    if (sameRows(rows, ALL_GOALS_BY_HALF)) return "Эти числа совпадают с подсчётом голов всех команд. Чьи события нужно оставить через WHERE, прежде чем делить их на группы?";
-    if (rows.length !== 2) return `Сейчас строк: ${rows.length}. Для сравнения нужна одна строка на каждый тайм. Проверь, по какому признаку образуются группы и что считает каждая строка результата.`;
+    if (sameRows(rows, byHalf(GOAL_EVENTS))) return `Эти числа совпадают с подсчётом голов всех команд. Как оставить только голы команды ${name} перед группировкой?`;
+    if (rows.length > 2) return `Сейчас строк: ${rows.length}. Проверь, по какому признаку образуются группы. Если в тайме голов не было, отдельную строку добавлять не нужно.`;
     return "Два итога пока не совпали с задачей. Проверь порядок столбцов (сначала тайм, затем число голов), чьи события остались и учтены ли и домашние, и выездные голы.";
   }
 
@@ -63,7 +64,7 @@ function explainWrongResult(lesson: LessonId, empty: boolean, sql: string, colum
     if (columns.length !== 1) return `Нужен один столбец с итоговым числом. Сейчас запрос показал ${columns.length}. Посмотри в примере, как COUNT(*) выводит один общий счёт. Черновик сохранён.`;
     if (rows.length > 1) return `COUNT(*) обычно возвращает одну строку с общим числом. Сейчас получилось ${rows.length} строк; проверь, не разделяет ли запрос счёт на группы. Черновик сохранён.`;
     const team = equalityValue(sql, "scoring_team");
-    if (team && team.toLocaleUpperCase("ru-RU") !== "ЦСКА") return `Вижу, что scoring_team отбирает «${team}». Это поле означает «кто забил», а тренер спрашивает про ЦСКА. Проверь значение в этом условии. Черновик сохранён.`;
+    if (team && team.toLocaleUpperCase("ru-RU") !== club.toLocaleUpperCase("ru-RU")) return `Вижу, что scoring_team отбирает «${team}». Это поле означает «кто забил», а тренер спрашивает про команду ${name}. Проверь значение в этом условии. Черновик сохранён.`;
     const venue = equalityValue(sql, "venue");
     if (venue?.toLowerCase() === "home") return `Вижу условие venue = 'home': оно выбирает голы дома. В задании нужны выездные голы. В таблице home значит «дома», away — «в гостях». Проверь условие venue. Черновик сохранён.`;
     if (venue && venue.toLowerCase() !== "away") return `Значение venue «${venue}» не обозначает гостевой матч. В таблице home значит «дома», away — «в гостях». Проверь этот фильтр. Черновик сохранён.`;
@@ -77,24 +78,26 @@ function explainWrongResult(lesson: LessonId, empty: boolean, sql: string, colum
     if (columns.length !== 1) return `Нужен один столбец с итоговой суммой, а запрос показал ${columns.length}. В примере SUM(...) возвращает одно число. Черновик сохранён.`;
     if (rows.length > 1) return `SUM обычно даёт одну строку с итогом. Сейчас получилось ${rows.length} строк; проверь, не разделяет ли запрос матчи на группы. Черновик сохранён.`;
     const awayTeam = equalityValue(sql, "away_team");
-    if (awayTeam && awayTeam.toLocaleUpperCase("ru-RU") !== "ЦСКА") return `Условие away_team отбирает «${awayTeam}». Это поле хранит гостевую команду, а тренер спрашивает о выездах ЦСКА. Проверь значение. Черновик сохранён.`;
+    if (awayTeam && awayTeam.toLocaleUpperCase("ru-RU") !== club.toLocaleUpperCase("ru-RU")) return `Условие away_team отбирает «${awayTeam}». Это поле хранит гостевую команду, а тренер спрашивает о выездах команды ${name}. Проверь значение. Черновик сохранён.`;
     const homeTeam = equalityValue(sql, "home_team");
-    if (homeTeam?.toLocaleUpperCase("ru-RU") === "ЦСКА") return "Вижу условие home_team = 'ЦСКА': оно выбирает матчи, где ЦСКА играет дома. Здесь тренер спрашивает про выезды. Проверь, какую сторону матча фильтруешь. Черновик сохранён.";
+    if (homeTeam?.toLocaleUpperCase("ru-RU") === club.toLocaleUpperCase("ru-RU")) return `Вижу условие home_team = '${club}': оно выбирает домашние матчи команды ${name}. Здесь тренер спрашивает про выезды. Проверь, какую сторону матча фильтруешь. Черновик сохранён.`;
     const aggregate = sql.match(/\b(SUM|COUNT)\s*\(\s*(home_goals|away_goals|\*)\s*\)/i);
     if (aggregate?.[1].toUpperCase() === "COUNT") return "В запросе COUNT: он считает строки, то есть матчи. Тренеру нужно общее количество голов — для этого складывают числа из столбца голов. Черновик сохранён.";
-    if (aggregate?.[2].toLowerCase() === "home_goals") return "SUM складывает числа из home_goals — это голы хозяев. Тренер спрашивает про голы ЦСКА в гостевых матчах. Проверь столбец голов и фильтр выездов. Черновик сохранён.";
-    if (empty) return "Запрос выполнился, но подходящих матчей не нашёл. Проверь, что WHERE оставляет выездные матчи ЦСКА. Черновик сохранён.";
-    return "Итог не совпал с вопросом. SUM складывает значения, а WHERE выбирает матчи для суммы. Проверь столбец голов и условие, которое оставляет выезды ЦСКА. Черновик сохранён. После подходящего результата появится кнопка «Выбрать записку».";
+    if (aggregate?.[2].toLowerCase() === "home_goals") return `SUM складывает числа из home_goals — это голы хозяев. Тренер спрашивает про голы команды ${name} в гостевых матчах. Проверь столбец голов и фильтр выездов. Черновик сохранён.`;
+    if (empty) return `Запрос выполнился, но подходящих матчей не нашёл. Проверь, что WHERE оставляет выездные матчи команды ${name}. Черновик сохранён.`;
+    return `Итог не совпал с вопросом. SUM складывает значения, а WHERE выбирает матчи для суммы. Проверь столбец голов и условие, которое оставляет выезды команды ${name}. Черновик сохранён. После подходящего результата появится кнопка «Выбрать записку».`;
   }
 
-  if (columns.length !== 2) return `Для отчёта нужны два столбца: соперник и голы ЦСКА. Сейчас запрос показал ${columns.length}. Сверь SELECT с примером; черновик сохранён.`;
-  if (empty) return "Запрос выполнился, но матчей не найдено. away_team хранит гостевую команду; проверь это поле и значение ЦСКА в WHERE. Черновик сохранён.";
-  if (rows.length < EXPECTED_AWAY.length) return `Нашлось ${rows.length} строк, а нужно проверить все ${EXPECTED_AWAY.length} выездных матчей. WHERE отбирает строки: проверь, не исключил ли фильтр часть выездов. Черновик сохранён.`;
-  if (rows.length > EXPECTED_AWAY.length) return `Нашлось ${rows.length} строк, больше числа выездов ЦСКА (${EXPECTED_AWAY.length}). Проверь, что WHERE оставляет только матчи, в которых ЦСКА был гостем. Черновик сохранён.`;
-  const expectedOpponents = new Set(EXPECTED_AWAY.map(([opponent]) => String(opponent)));
+  if (columns.length !== 2) return `Для отчёта нужны два столбца: соперник и голы команды ${name}. Сейчас запрос показал ${columns.length}. Сверь SELECT с примером; черновик сохранён.`;
+  const awayTeam = equalityValue(sql, "away_team");
+  if (awayTeam && awayTeam.toLocaleUpperCase("ru-RU") !== club.toLocaleUpperCase("ru-RU")) return `Условие away_team отбирает выезды команды «${awayTeam}», а нужны выезды команды ${name}. Черновик сохранён.`;
+  if (empty) return `Запрос выполнился, но матчей не найдено. away_team хранит гостевую команду; проверь это поле и название ${name} в WHERE. Черновик сохранён.`;
+  if (rows.length < answers.away.length) return `Нашлось ${rows.length} строк, а нужно проверить все ${answers.away.length} выездных матчей. WHERE отбирает строки: проверь, не исключил ли фильтр часть выездов. Черновик сохранён.`;
+  if (rows.length > answers.away.length) return `Нашлось ${rows.length} строк, больше числа выездов команды ${name} (${answers.away.length}). Проверь, что WHERE оставляет только её гостевые матчи. Черновик сохранён.`;
+  const expectedOpponents = new Set(answers.away.map(([opponent]) => opponent));
   const sameOpponents = rows.every(row => expectedOpponents.has(String(row[0]))) && new Set(rows.map(row => String(row[0]))).size === expectedOpponents.size;
   if (sameOpponents) return "Соперники в строках похожи на нужные, но числа голов отличаются. Для гостевой команды голы записаны отдельно от голов хозяев. Проверь выбранный столбец в SELECT. Черновик сохранён.";
-  return "Часть результата не совпала с выездами ЦСКА. Проверь WHERE: он должен отбирать матчи, где ЦСКА — гости; затем сверь соперника и гостевые голы. Черновик сохранён.";
+  return `Часть результата не совпала с выездами команды ${name}. Проверь WHERE: он должен отбирать матчи, где она была гостем; затем сверь соперника и гостевые голы. Черновик сохранён.`;
 }
 
 function isReadQuery(sql: string): boolean {
@@ -146,20 +149,15 @@ async function execute(request: SqlRequest): Promise<QueryResponse> {
         return { ok: true, columns, rows, truncated, correct, kind: correct ? "correct" : "query",
           message: feedback ?? (correct ? "Результат отвечает вопросу штаба. Сверь таблицу и отправь записку." : "Результат текущего запроса SQLite.") };
       }
-      const { lesson } = request;
-      const expectedRows: Record<LessonId, Cell[][]> = {
-        away: EXPECTED_AWAY,
-        minutes: [[EXPECTED_EARLY_AWAY_GOALS]],
-        sum: [[EXPECTED_AWAY_GOALS_TOTAL]],
-        halves: EXPECTED_CSKA_GOALS_BY_HALF,
-      };
-      const expected = expectedRows[lesson];
-      const correct = !truncated && columns.length === expected[0].length && sameRows(rows, expected);
+      const { lesson, club } = request;
+      const answers = academyAnswers(club);
+      const correct = acceptsAcademyResult(lesson, answers[lesson], columns, rows, truncated);
+      const name = `«${club}»`;
       const successMessages: Record<LessonId, string> = {
-        away: "Отлично: соперник и голы ЦСКА показаны для всех выездов.",
-        minutes: "Верно: результат показывает число голов в заданном интервале.",
-        sum: "Верно: показана сумма голов ЦСКА во всех выездных матчах.",
-        halves: "Верно: есть отдельный итог для каждого тайма. Сравни числа голов, прежде чем выбрать вывод для штаба.",
+        away: `Отлично: соперник и голы команды ${name} показаны для всех выездов.`,
+        minutes: `Верно: посчитаны гостевые голы команды ${name} в заданном интервале.`,
+        sum: `Верно: показана сумма голов команды ${name} во всех выездных матчах.`,
+        halves: `Верно: результат показывает голы команды ${name} по таймам. Если тайм отсутствует, голов в нём не было.`,
       };
       return {
         ok: true,
@@ -168,7 +166,7 @@ async function execute(request: SqlRequest): Promise<QueryResponse> {
         truncated,
         correct,
         kind: correct ? "correct" : rows.length === 0 ? "empty_result" : "wrong_result",
-        message: correct ? successMessages[lesson] : explainWrongResult(lesson, rows.length === 0, sql, columns, rows),
+        message: correct ? successMessages[lesson] : explainWrongResult(lesson, club, answers, sql, columns, rows),
       };
     } finally {
       statement.free();
