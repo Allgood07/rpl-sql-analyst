@@ -4,14 +4,19 @@ import { advanceRound, clubFixture, comparisonSeed, FIRST_PLAYED, newSeed, oppon
 import { isRunCurrent, runSql, type QueryResult } from "./sql-client";
 import { cardHeader, editor, esc, renderQueryTable, restoreEditorFocus, rowsTable } from "./sql-ui";
 import { clubEmblem } from "./club-emblem";
+import { checkEvidence, derbyConclusions, derbyFacts, DERBY_STEPS, DERBY_TITLE, DISTINCT_EXAMPLE, DISTINCT_EXAMPLE_SQL, evidenceKey, evidenceRows } from "./derby";
+import { accepted, caseArchive, caseRuns, currentEntry, findingArchive, replayUi, workContents, workEditor, workSchema, type CaseReplay, type CaseReview, type Finding, type WorkView } from "./career-work";
 
 type Mode = "learn" | "direct";
 type CareerSeason = SeasonPosition & { id: string; mode: Mode; drafts: Record<string, string>; matchReviews: Record<number, string> };
-type Review = { id: string; seasonId: string; seed: CareerSeason["seed"]; club: Club; round: number; kind: CareerTaskKind; check: CareerCheck; question: string; sql: string; result: QueryResult; note: string };
+type ClassicReview = { id: string; seasonId: string; seed: CareerSeason["seed"]; club: Club; round: number; kind: CareerTaskKind; check: CareerCheck; question: string; sql: string; result: QueryResult; note: string };
+type Review = ClassicReview | CaseReview | Finding;
+const workTitle = (review: Review) => review.kind === "derby" ? DERBY_TITLE : review.kind === "finding" ? esc(review.title) : TITLES[review.kind];
+const preMatch = (review: Review): review is (ClassicReview & {kind: "scout"}) | CaseReview => review.kind === "scout" || review.kind === "derby";
 type Run = { sql: string; stale: boolean; result: QueryResult };
 type Task = { kind: "task"; seasonId: string; round: number; check: CareerCheck; screen: "practice" | "example" | "note"; draft: string; demo: string; run: Run | null; demoRun: Run | null; version: number; pending: boolean; help: boolean; tried: number | null };
 type Experiment = { label: string; result?: QueryResult };
-type Screen = (Task | { kind: "setup" | "board" | "folder" } | { kind: "review"; review: Review; experiment?: Experiment } | { kind: "match"; round: number; experiment?: Experiment }) & { saveIssue?: string };
+type Screen = (Task | WorkView | { kind: "setup" | "board" | "folder" } | { kind: "review"; review: Review; experiment?: Experiment } | { kind: "match"; round: number; experiment?: Experiment; replay?: CaseReplay }) & { saveIssue?: string };
 type Save = { active: string | null; activeByClub?: Partial<Record<Club, string>>; seasons: CareerSeason[]; reviews: Review[] };
 
 const SAVE_KEY = "rpl-analyst-career-v1";
@@ -128,10 +133,10 @@ function seasonPicker(season: CareerSeason) {
   return `<label for="season-select">Мои сезоны</label><select id="season-select">${clubSeasons().map(s => `<option value="${s.id}" ${s === season ? "selected" : ""}>${esc(s.club)} · ${esc(s.seed)} · сыграно ${s.played}</option>`).join("")}</select>`;
 }
 function roundReview(s: CareerSeason, round: number) {
-  return model.reviews.find(r => r.id === s.matchReviews[round]);
+  return model.reviews.filter(preMatch).find(r => r.id === s.matchReviews[round]);
 }
-function preMatchReview(s: CareerSeason) {
-  return [...model.reviews].reverse().find(r => r.seasonId === s.id && r.kind === "scout" && r.round === s.played);
+function preMatchReview(s: CareerSeason, kind: "scout" | "derby") {
+  return [...model.reviews].reverse().find(r => r.seasonId === s.id && r.kind === kind && r.round === s.played);
 }
 function calendar(s: CareerSeason) {
   const scores = new Map(playedSlice(s.seed, s.played).matches.map(row => [row[0], row]));
@@ -144,11 +149,14 @@ function calendar(s: CareerSeason) {
 }
 function board(s: CareerSeason) {
   const next = clubFixture(s, s.played + 1);
-  const scouting = preMatchReview(s);
+  const scouting = preMatchReview(s, "scout");
+  const completedCase = preMatchReview(s, "derby");
   return `${careerTitle("Календарь клуба", meta(s))}<div class="career-toolbar panel">${seasonPicker(s)}${small("Новый сезон", "setup")}${small("Папка аналитика", "folder")}${s.played > FIRST_PLAYED ? small("Последний матч", "last") : ""}</div>
   <section class="panel next-fixture">${cardHeader(next ? `Следующий матч · тур ${next.round}` : "Сезон завершён", next ? "Тур — один игровой день: каждый клуб играет один матч. Хозяева играют дома, гости — на выезде." : "Можно продолжить работу с данными или начать другой сезон, не удаляя эту работу.")}${next ? clubsVs(next) : ""}</section>
   <div class="portal-grid"><section class="panel">${cardHeader(TITLES.away, "Сравни гостевую результативность команд по сыгранным матчам.")}${button("Сравнить команды", "away")}</section>
-  <section class="panel">${cardHeader(TITLES.scout, next ? `Штаб «${esc(s.club)}» ждёт записку о сопернике «${esc(opponentOf(next, s.club))}». После неё можно сыграть тур.` : "Больше нет будущих матчей в этом сезоне.")}${next ? `<div class="career-actions">${button("Изучить соперника", "scout")}${scouting ? small("Предматчевая записка", "latest-review", `data-id="${scouting.id}"`) : ""}</div>` : ""}</section></div>${calendar(s)}`;
+  <section class="panel">${cardHeader(TITLES.scout, next ? `Штаб «${esc(s.club)}» ждёт записку о сопернике «${esc(opponentOf(next, s.club))}». После неё можно сыграть тур.` : "Больше нет будущих матчей в этом сезоне.")}${next ? `<div class="career-actions">${button("Изучить соперника", "scout")}${scouting ? small("Предматчевая записка", "latest-review", `data-id="${scouting.id}"`) : ""}</div>` : ""}</section></div>
+  <div class="portal-grid"><section class="panel">${cardHeader(DERBY_TITLE, next ? "Перед ближайшим матчем проверь слух о сопернике и приложи результаты двух запросов к записке." : "В этом сезоне больше нет несыгранных матчей.")}${next ? (completedCase ? button("Открыть дело", "latest-review", `data-id="${completedCase.id}"`) : button("Открыть дело", "derby")) : ""}</section>
+  <section class="panel">${cardHeader("Свободный кабинет аналитика", "Задай свой вопрос к сыгранным матчам и сохрани находку без проверки по эталону.")}${button("Свободный кабинет", "lab")}</section></div>${calendar(s)}`;
 }
 
 function startTask(s: CareerSeason, kind: CareerTaskKind) {
@@ -220,7 +228,7 @@ function saveNote(task: Task, s: CareerSeason, index: number) {
   if (!run || task.pending || !isRunCurrent(run, task.draft)) return;
   const selected = noteChoices(task.check, run.result)[index];
   if (!selected?.correct) { task.tried = index; draw(); return; }
-  const review: Review = { id: crypto.randomUUID(), seasonId: task.seasonId, seed: s.seed, club: s.club, round: task.round,
+  const review: ClassicReview = { id: crypto.randomUUID(), seasonId: task.seasonId, seed: s.seed, club: s.club, round: task.round,
     kind: task.check.kind, check: task.check, question: taskQuestion(task.check), sql: run.sql, result: run.result, note: selected.text };
   void commitAction(task, saved => {
     currentSeason(saved, task.seasonId, task.round);
@@ -228,27 +236,29 @@ function saveNote(task: Task, s: CareerSeason, index: number) {
   }, () => navigate({ kind: "review", review }));
 }
 
-function reviewContents(review: Review) {
+function reviewContents(review: ClassicReview) {
   return `<section class="panel review-body">${cardHeader("Сохранённый разбор", `${esc(review.club)} · ${esc(review.seed)} · после тура ${review.round}`)}<p class="review-question">${esc(review.question)}</p><h3>Записка штабу</h3><div class="coach-answer">${esc(review.note)}</div><h3>Сохранённый SQL</h3><pre aria-label="Сохранённый SQL-запрос">${esc(review.sql)}</pre>${renderQueryTable(review.result, "СОХРАНЁННЫЙ РЕЗУЛЬТАТ", false)}</section>`;
 }
-function comparison(review: Review, experiment: Experiment, showOriginal: boolean) {
+function comparison(review: ClassicReview, experiment: Experiment, showOriginal: boolean) {
   const result = experiment.result;
   const note = showOriginal && result?.correct ? noteChoices(review.check, result).find(option => option.correct)?.text : undefined;
   return `<section class="panel">${cardHeader(esc(experiment.label), "Тот же SQL без правок: сохраняются и фильтры, и названия команд. Числа могут совпасть; исходная записка не меняется.")}${result ? `<div class="portal-grid compare-grid">${showOriginal ? renderQueryTable(review.result, `ДО · ТУР ${review.round}`, false) : renderQueryTable(review.result, `${review.seed} · ТУР ${review.round}`, false)}<div>${actualResult(result, experiment.label)}</div></div>${note ? `<p class="coach-answer"><b>Что говорят данные теперь:</b> ${esc(note)}</p>` : ""}` : "<p role=\"status\">Выполняю запрос SQLite…</p>"}</section>`;
 }
 function reviewUi(screen: Extract<Screen, { kind: "review" }>, s: CareerSeason | undefined) {
   const r = screen.review;
-  const canPlay = s?.id === r.seasonId && r.kind === "scout" && s.played === r.round && s.played < ROUND_COUNT;
-  return `${careerTitle(TITLES[r.kind], "Записка сохранена в папке аналитика.")}${reviewContents(r)}<div class="career-toolbar panel">${canPlay ? button("Сыграть тур", "play") : ""}${small("Проверить мой запрос на другом сезоне", "compare")}${small("Папка аналитика", "folder")}${small("К календарю клуба", "board")}</div>
-  ${screen.experiment ? comparison(r, screen.experiment, false) : ""}`;
+  const canPlay = s?.id === r.seasonId && preMatch(r) && s.played === r.round && s.played < ROUND_COUNT;
+  const classic = r.kind === "away" || r.kind === "scout";
+  const contents = r.kind === "derby" ? caseArchive(r) : r.kind === "finding" ? findingArchive(r) : reviewContents(r);
+  return `${careerTitle(workTitle(r), r.kind === "finding" ? "Находка сохранена в папке аналитика." : "Записка сохранена в папке аналитика.")}${contents}<div class="career-toolbar panel">${canPlay ? button("Сыграть тур", "play") : ""}${classic ? small("Проверить мой запрос на другом сезоне", "compare") : ""}${small("Папка аналитика", "folder")}${small("К календарю клуба", "board")}</div>
+  ${classic && screen.experiment ? comparison(r, screen.experiment, false) : ""}`;
 }
 function folder() {
-  return `${careerTitle("Папка аналитика", `Работы клуба «${esc(careerClub)}» по всем его сезонам. Записка закреплена за тем срезом, на котором была сделана.`)}${model.reviews.filter(r => r.club === careerClub).reverse().map(r => `<section class="panel review-entry">${cardHeader(TITLES[r.kind], `${esc(r.club)} · ${esc(r.seed)} · после тура ${r.round}`)}${button("Открыть разбор", "latest-review", `data-id="${r.id}"`)}</section>`).join("") || '<p>Здесь появятся отправленные записки.</p>'}<div class="career-actions">${small("К календарю клуба", "board")}</div>`;
+  return `${careerTitle("Папка аналитика", `Работы клуба «${esc(careerClub)}» по всем его сезонам. Записка закреплена за тем срезом, на котором была сделана.`)}${model.reviews.filter(r => r.club === careerClub).reverse().map(r => `<section class="panel review-entry">${cardHeader(workTitle(r), `${esc(r.club)} · ${esc(r.seed)} · после тура ${r.round}${r.kind === "finding" ? " · Авторское наблюдение" : ""}`)}${button(r.kind === "finding" ? "Открыть находку" : "Открыть разбор", "latest-review", `data-id="${r.id}"`)}</section>`).join("") || '<p>Здесь появятся отправленные записки.</p>'}<div class="career-actions">${small("К календарю клуба", "board")}</div>`;
 }
 
 function play(s: CareerSeason, screen: Extract<Screen, { kind: "review" }>) {
   const { review } = screen;
-  if (s.id !== review.seasonId || review.kind !== "scout") return;
+  if (s.id !== review.seasonId || !preMatch(review)) return;
   void commitAction(screen, saved => {
     const season = currentSeason(saved, review.seasonId, review.round);
     const next = advanceRound(season, review.round);
@@ -266,10 +276,10 @@ function matchUi(screen: Extract<Screen, {kind: "match"}>, s: CareerSeason) {
   const goals = slice.goals.filter(row => row[1] === fixture.id);
   const before = roundReview(s, screen.round);
   return `${careerTitle(`Тур ${screen.round} сыгран`, `${esc(s.club)} · ${esc(s.seed)}`)}<div class="portal-grid"><section class="panel match-summary">${clubsVs(fixture)}<h2>Счёт: ${match[4]}:${match[5]}</h2><h3>Голы матча</h3>${goals.length ? `<ol>${goals.map(g => `<li>${g[6]}′ · ${esc(g[3])}</li>`).join("")}</ol>` : "<p>Голов не было.</p>"}</section>
-  <section class="panel">${cardHeader("Перед матчем", "Историческая статистика не обещает результат следующей игры.")}${before ? `<p class="coach-answer">${esc(before.note)}</p><div class="career-actions">${small("Открыть предматчевый разбор", "latest-review", `data-id="${before.id}"`)}${button("Повторить запрос после тура", "recheck")}</div>` : "<p>Записка к этому туру не найдена.</p>"}</section></div>
-  ${before && screen.experiment ? comparison(before, screen.experiment, true) : ""}<div class="career-actions">${small("К календарю клуба", "board")}${small("Папка аналитика", "folder")}</div>`;
+  <section class="panel">${cardHeader("Перед матчем", "Историческая статистика не обещает результат следующей игры.")}${before ? `<p class="coach-answer">${esc(before.note)}</p><div class="career-actions">${small("Открыть предматчевый разбор", "latest-review", `data-id="${before.id}"`)}${button(before.kind === "derby" ? "Повторить анализ после тура" : "Повторить запрос после тура", "recheck")}</div>` : "<p>Записка к этому туру не найдена.</p>"}</section></div>
+  ${before?.kind === "derby" && screen.replay ? replayUi(screen.replay, screen.round) : before && before.kind !== "derby" && screen.experiment ? comparison(before, screen.experiment, true) : ""}<div class="career-actions">${small("К календарю клуба", "board")}${small("Папка аналитика", "folder")}</div>`;
 }
-function compare(screen: Extract<Screen, {kind: "review" | "match"}>, review: Review, seed: CareerSeason["seed"], round: number, label: string) {
+function compare(screen: Extract<Screen, {kind: "review" | "match"}>, review: ClassicReview, seed: CareerSeason["seed"], round: number, label: string) {
   if (screen.experiment && !screen.experiment.result) return;
   const experiment: Experiment = { label };
   screen.experiment = experiment;
@@ -282,12 +292,180 @@ function compare(screen: Extract<Screen, {kind: "review" | "match"}>, review: Re
   });
 }
 
+const FREE_TITLE = "Свободный кабинет аналитика";
+
+function startWork(s: CareerSeason, mode: "lab" | "derby") {
+  const context = { kind: "work" as const, seasonId: s.id, round: s.played, help: s.mode === "learn" };
+  if (mode === "lab") {
+    navigate({ ...context, mode, entry: workEditor(s.drafts[`${s.played}:lab`]), title: "", note: "" });
+    return;
+  }
+  const fixture = clubFixture(s, s.played + 1);
+  if (!fixture) return;
+  const opponent = opponentOf(fixture, s.club);
+  const { played } = derbyFacts(playedSlice(s.seed, s.played), opponent);
+  navigate({ ...context, mode, opponent, played, screen: "halves", choice: "", picked: new Set(),
+    entries: { halves: workEditor(s.drafts[`${s.played}:derby:halves`]), matches: workEditor(s.drafts[`${s.played}:derby:matches`]) } });
+}
+
+function workUi(work: WorkView, s: CareerSeason) {
+  return `${careerTitle(work.mode === "lab" ? FREE_TITLE : DERBY_TITLE, `${esc(s.club)} · ${esc(s.seed)} · срез после тура ${work.round}`)}<div class="mission-layout"><div class="main-column">${workContents(work)}</div><aside class="side-column">${workSchema}${small("К календарю клуба", "board")}${small("Папка аналитика", "folder")}</aside></div>`;
+}
+
+function clearProof(work: WorkView) {
+  work.issue = undefined;
+  if (work.mode === "derby") { work.picked.clear(); work.choice = ""; }
+}
+
+function saveDraft(screen: Screen, seasonId: string, round: number, key: string, previous: string, draft: string) {
+  void updateSave(screen, saved => {
+    const season = currentSeason(saved, seasonId, round);
+    const stored = season.drafts[key] ?? "";
+    if (stored !== previous && stored !== draft) {
+      throw new SaveConflict("Этот черновик изменился в другой вкладке. Скопируй свой текст и обнови вкладку.");
+    }
+    season.drafts[key] = draft;
+  });
+}
+
+function bindWork(work: WorkView, s: CareerSeason) {
+  const entry = currentEntry(work);
+  const field = root.querySelector<HTMLTextAreaElement>("#sql-input");
+  const pending = () => work.mode === "lab" ? work.entry.pending : DERBY_STEPS.some(step => work.entries[step].pending);
+  const workAction = (action: string) => root.querySelector<HTMLElement>(`[data-work="${action}"]`);
+  const showIssue = (message: string) => {
+    work.issue = message;
+    const alert = root.querySelector<HTMLElement>("#work-issue");
+    if (alert) { alert.hidden = false; alert.textContent = message; alert.focus(); }
+  };
+  const invalidate = () => {
+    clearProof(work);
+    const alert = root.querySelector<HTMLElement>("#work-issue");
+    if (alert) alert.hidden = true;
+    if (entry) entry.run = null;
+    root.querySelector("#work-next [data-work=evidence], #work-next [data-work=matches]")?.remove();
+    const submit = root.querySelector<HTMLButtonElement>("#finding-form button[type=submit]");
+    if (submit) submit.disabled = true;
+  };
+  field?.addEventListener("input", () => {
+    if (!entry) return;
+    const previous = entry.sql;
+    entry.sql = field.value;
+    entry.version++;
+    invalidate();
+    const feedback = root.querySelector<HTMLElement>(".editor + .result + .feedback, .editor + .feedback");
+    if (feedback) { feedback.className = "feedback info"; feedback.textContent = "Текст изменился. Запусти запрос заново, чтобы сохранить его результат."; }
+    const key = work.mode === "lab" ? "lab" : `derby:${work.screen}`;
+    saveDraft(work, work.seasonId, work.round, `${work.round}:${key}`, previous, entry.sql);
+  });
+  function execute() {
+    if (!entry || entry.pending || !field) return;
+    invalidate();
+    const { value: sql } = field;
+    const version = entry.version;
+    entry.pending = true;
+    const runButton = root.querySelector<HTMLButtonElement>("#run-query");
+    runButton?.setAttribute("aria-disabled", "true");
+    if (runButton) runButton.textContent = "Выполняю…";
+    const slice = playedSlice(s.seed, work.round);
+    const target = work.mode === "derby" && work.screen !== "evidence"
+      ? { slice, check: { kind: "derby", opponent: work.opponent, step: work.screen } as const } : { slice };
+    void runSql(sql, target).then(result => {
+      if (entry.version === version) entry.run = { id: crypto.randomUUID(), sql, result };
+      entry.pending = false;
+      if (!isVisible(work)) return;
+      const focused = document.activeElement;
+      draw();
+      restoreEditorFocus(root, focused);
+    });
+  }
+  field?.addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") execute(); });
+  root.querySelector("#run-query")?.addEventListener("click", execute);
+  if (pending()) root.querySelector("#run-query")?.setAttribute("aria-disabled", "true");
+  if (work.mode === "lab") {
+    const form = root.querySelector<HTMLFormElement>("#finding-form");
+    form?.addEventListener("input", () => {
+      const data = new FormData(form);
+      work.title = String(data.get("title"));
+      work.note = String(data.get("note"));
+    });
+    form?.addEventListener("submit", event => {
+      event.preventDefault();
+      const run = accepted(work.entry, false);
+      if (!run) return showIssue("Запусти текущий текст, чтобы сохранить его таблицу.");
+      const title = work.title.trim(), note = work.note.trim();
+      if (!title || !note) return showIssue("Добавь название и короткую заметку.");
+      const review: Finding = { kind: "finding", id: crypto.randomUUID(), seasonId: s.id, seed: s.seed, club: s.club, round: work.round, title, note, run };
+      void commitAction(work, saved => {
+        currentSeason(saved, work.seasonId, work.round);
+        saved.reviews.push(review);
+      }, () => navigate({ kind: "review", review }));
+    });
+    return;
+  }
+  workAction("help")?.addEventListener("click", () => { work.help = !work.help; draw(); workAction("help")?.focus(); });
+  workAction("demo")?.addEventListener("click", () => {
+    if (work.demoPending) return;
+    work.demoPending = true;
+    const control = workAction("demo");
+    if (control) control.textContent = "Выполняю пример…";
+    void runSql(DISTINCT_EXAMPLE_SQL, { slice: DISTINCT_EXAMPLE }).then(result => {
+      work.demoPending = false;
+      work.demo = result;
+      if (isVisible(work) && work.screen === "matches") { draw(); workAction("demo")?.focus(); }
+    });
+  });
+  for (const step of [...DERBY_STEPS, "evidence"] as const) workAction(step)?.addEventListener("click", () => {
+    if (pending()) return;
+    if (step === "matches" && !accepted(work.entries.halves)) return;
+    if (step === "evidence" && !caseRuns(work)) return;
+    work.screen = step;
+    work.issue = undefined;
+    navigate(work);
+  });
+  const form = root.querySelector<HTMLFormElement>("#derby-memo");
+  form?.addEventListener("change", () => {
+    const data = new FormData(form);
+    work.choice = String(data.get("conclusion") ?? "");
+    work.picked = new Set(data.getAll("proof").map(String));
+  });
+  form?.querySelectorAll<HTMLTableRowElement>("[data-proof-row]").forEach(row => row.addEventListener("click", event => {
+    if (!(event.target instanceof HTMLInputElement)) row.querySelector<HTMLInputElement>("input")?.click();
+  }));
+  form?.addEventListener("submit", event => {
+    event.preventDefault();
+    const runs = caseRuns(work);
+    if (!runs) return showIssue("Сначала заново запусти изменившиеся запросы.");
+    const evidence = DERBY_STEPS.flatMap(step => evidenceRows(runs[step])).filter(row => work.picked.has(evidenceKey(row)));
+    const feedback = !work.choice ? "Выбери вывод для штаба." : checkEvidence(work.choice, runs, evidence);
+    if (feedback) return showIssue(feedback);
+    const note = derbyConclusions(runs, work.played).find(option => option.id === work.choice)!.text;
+    const review: CaseReview = { kind: "derby", id: crypto.randomUUID(), seasonId: s.id, seed: s.seed, club: s.club, round: work.round,
+      opponent: work.opponent, played: work.played, runs, evidence, note };
+    void commitAction(work, saved => {
+      currentSeason(saved, work.seasonId, work.round);
+      saved.reviews.push(review);
+    }, () => navigate({ kind: "review", review }));
+  });
+}
+
+function replayCase(screen: Extract<Screen, { kind: "match" }>, review: CaseReview, season: CareerSeason) {
+  if (screen.replay && DERBY_STEPS.some(step => !screen.replay?.[step])) return;
+  const replay: CaseReplay = {};
+  screen.replay = replay;
+  const slice = playedSlice(season.seed, screen.round);
+  draw();
+  void Promise.all(DERBY_STEPS.map(async step => { replay[step] = await runSql(review.runs[step].sql, { slice }); })).then(() => {
+    if (isVisible(screen)) draw();
+  });
+}
+
 function draw() {
   const s = activeSeason();
   const screen = view;
   if (!s && screen.kind !== "setup") { navigate({ kind: "setup" }); return; }
   const html = screen.kind === "setup" ? setup(s) : screen.kind === "board" ? board(s!) : screen.kind === "folder" ? folder()
-    : screen.kind === "task" ? taskUi(screen, s!) : screen.kind === "review" ? reviewUi(screen, s) : screen.kind === "match" ? matchUi(screen, s!) : "";
+    : screen.kind === "task" ? taskUi(screen, s!) : screen.kind === "work" ? workUi(screen, s!) : screen.kind === "review" ? reviewUi(screen, s) : screen.kind === "match" ? matchUi(screen, s!) : "";
   root.innerHTML = `<div class="career-page"><nav class="career-nav" aria-label="Разделы игры"><a href="#home">На главную</a> <a href="#academy">Академия</a></nav>${screen.kind === "task" ? "" : saveAlert(screen)}${html}</div>`;
   for (const el of root.querySelectorAll<HTMLButtonElement>("[data-action]")) el.addEventListener("click", () => {
     if (view !== screen) return;
@@ -295,17 +473,19 @@ function draw() {
     if (action === "board" || action === "folder" || action === "setup") { navigate({ kind: action }); return; }
     if (!s) return;
     if (action === "away" || action === "scout") startTask(s, action);
+    else if (action === "derby" || action === "lab") startWork(s, action);
     else if (action === "last") navigate({ kind: "match", round: s.played });
     else if (action === "latest-review") {
       const review = model.reviews.find(review => review.id === el.dataset.id);
       if (review?.club === careerClub) navigate({ kind: "review", review });
     } else if (screen.kind === "review" && action === "play") play(s, screen);
-    else if (screen.kind === "review" && action === "compare") {
+    else if (screen.kind === "review" && action === "compare" && (screen.review.kind === "away" || screen.review.kind === "scout")) {
       const seed = comparisonSeed(screen.review.seed);
       compare(screen, screen.review, seed, screen.review.round, `Другой сезон: ${seed} · тур ${screen.review.round}`);
     } else if (screen.kind === "match" && action === "recheck") {
       const review = roundReview(s, screen.round);
-      if (review) compare(screen, review, s.seed, screen.round, `После тура ${screen.round}`);
+      if (review?.kind === "derby") replayCase(screen, review, s);
+      else if (review) compare(screen, review, s.seed, screen.round, `После тура ${screen.round}`);
     } else if (screen.kind === "task") {
       if (action === "help") { screen.help = !screen.help; draw(); root.querySelector<HTMLElement>('[data-action="help"]')?.focus(); }
       else if (action === "restore" && !screen.pending) { screen.demo = EXAMPLES[screen.check.kind].sql; screen.demoRun = null; draw(); runEditor(screen, s); }
@@ -345,6 +525,7 @@ function draw() {
       saveActive(saved, currentSeason(saved, id));
     }, () => { activeId = id; navigate({ kind: "board" }); });
   });
+  if (screen.kind === "work" && s) bindWork(screen, s);
   if (screen.kind !== "task" || !s) return;
   const field = root.querySelector<HTMLTextAreaElement>("#sql-input");
   field?.addEventListener("input", () => {
@@ -360,14 +541,7 @@ function draw() {
       const draft = screen.draft = field.value;
       if (screen.run) screen.run.stale = true;
       const key = `${screen.round}:${screen.check.kind}`;
-      void updateSave(screen, saved => {
-        const season = currentSeason(saved, screen.seasonId, screen.round);
-        const stored = season.drafts[key] ?? "";
-        if (stored !== previous && stored !== draft) {
-          throw new SaveConflict("Этот черновик изменился в другой вкладке. Скопируй свой текст и обнови вкладку.");
-        }
-        season.drafts[key] = draft;
-      });
+      saveDraft(screen, screen.seasonId, screen.round, key, previous, draft);
       root.querySelector('[data-action="note"]')?.remove();
     }
     const feedback = root.querySelector(".editor + .result + p.feedback, .editor + p.feedback");

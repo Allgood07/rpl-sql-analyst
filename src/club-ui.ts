@@ -15,7 +15,7 @@ export function rememberClub(club: Club) {
 export function clubPicker(selected: Club | null, save: (club: Club) => void, cancel: () => void) {
   const element = document.createElement("section");
   element.className = "panel portal";
-  element.innerHTML = `<div class="eyebrow">RPL ANALYST · ВЕРСИЯ 1.1</div><h1>Выбери любимый клуб</h1><p class="lead">Одна команда для Академии и Карьеры. Матчи вымышлены. Если изображение эмблемы недоступно, показываем игровой значок.</p>
+  element.innerHTML = `<div class="eyebrow">RPL ANALYST · ВЕРСИЯ 1.2</div><h1>Выбери любимый клуб</h1><p class="lead">Одна команда для Академии и Карьеры. Матчи вымышлены. Если изображение эмблемы недоступно, показываем игровой значок.</p>
     <form class="career-form"><fieldset><legend>Клуб</legend><div class="club-picker">${CLUBS.map(([club]) => `<label class="club-option"><input type="radio" name="club" value="${esc(club)}" required ${club === selected ? "checked" : ""}>${clubEmblem(club)}<span>${esc(club)}</span></label>`).join("")}</div></fieldset>
     <div class="career-actions"><button type="submit" class="button">Продолжить</button><button type="button" class="button secondary" id="random-club">Выбрать за меня</button>${selected ? '<button type="button" class="link-button" id="keep-club">Отмена</button>' : ""}</div></form>`;
   const radios = [...element.querySelectorAll<HTMLInputElement>('input[name="club"]')];

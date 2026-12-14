@@ -6,6 +6,7 @@ import { academyAnswers, acceptsAcademyResult, byHalf, sameRows } from "./academ
 import type { Club } from "./season";
 
 import { gradeCareer, type Cell } from "./career-rules";
+import { gradeDerby } from "./derby";
 import type { QueryResult as QueryResponse, SqlRequest } from "./sql-client";
 import { populateSql } from "./sql-data";
 
@@ -144,7 +145,9 @@ async function execute(request: SqlRequest): Promise<QueryResponse> {
       if (truncated) rows.pop();
 
       if ("slice" in request) {
-        const feedback = request.check ? gradeCareer(request.check, request.slice, columns, rows, truncated) : null;
+        const feedback = !request.check ? null
+          : request.check.kind === "derby" ? gradeDerby(request.check, request.slice, columns, rows, truncated)
+          : gradeCareer(request.check, request.slice, columns, rows, truncated);
         const correct = Boolean(request.check && feedback === null);
         return { ok: true, columns, rows, truncated, correct, kind: correct ? "correct" : "query",
           message: feedback ?? (correct ? "Результат отвечает вопросу штаба. Сверь таблицу и отправь записку." : "Результат текущего запроса SQLite.") };
