@@ -20,16 +20,16 @@ function error(kind: string, message: string): QueryResponse {
 
 function explainSqlError(message: string, lesson?: LessonId): string {
   const missingColumn = message.match(/no such column: (.+)/i)?.[1];
-  if (missingColumn) return `В выбранной таблице нет столбца «${missingColumn}». Сверь название с мини-словарём. Черновик сохранён — его можно исправить и запустить снова.`;
+  if (missingColumn) return `В выбранной таблице нет столбца «${missingColumn}». Сверь заголовки в панели «Таблицы базы». Черновик сохранён — его можно исправить и запустить снова.`;
   const missingTable = message.match(/no such table: (.+)/i)?.[1];
-  if (missingTable) return `Таблица «${missingTable}» не найдена. Проверь её название в примере или словаре. Черновик сохранён.`;
+  if (missingTable) return `Таблица «${missingTable}» не найдена. Проверь её название в панели «Таблицы базы». Черновик сохранён.`;
   const near = message.match(/near ["'](.+?)["']:/i)?.[1];
   if (/syntax error|incomplete input|unrecognized token/i.test(message)) {
     const location = near ? ` Ошибка рядом с «${near}».` : "";
     const order = lesson === "halves" ? "SELECT → FROM → WHERE → GROUP BY" : "SELECT → FROM → WHERE";
     return `SQLite не понял запись.${location} Проверь порядок частей (${order}), скобки и кавычки. Черновик сохранён — исправь его и попробуй ещё раз.`;
   }
-  return `SQLite не смог выполнить запрос: ${message}. Проверь названия таблицы и столбцов по словарю. Черновик сохранён.`;
+  return `SQLite не смог выполнить запрос: ${message}. Проверь названия в панели «Таблицы базы». Черновик сохранён.`;
 }
 
 function equalityValue(sql: string, column: string): string | undefined {

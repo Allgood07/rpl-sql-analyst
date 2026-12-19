@@ -6,7 +6,8 @@ import { cardHeader, editor, esc, renderQueryTable, restoreEditorFocus, rowsTabl
 import { clubEmblem } from "./club-emblem";
 import { checkEvidence, derbyConclusions, derbyFacts, DERBY_STEPS, DERBY_TITLE, DISTINCT_EXAMPLE, DISTINCT_EXAMPLE_SQL, evidenceKey, evidenceRows } from "./derby";
 import { accepted, caseArchive, caseRuns, currentEntry, findingArchive, replayUi, workContents, workEditor, workSchema, type CaseReplay, type CaseReview, type Finding, type WorkView } from "./career-work";
-import { REPORT_TITLE, type ReportReview } from "./missing-report";
+import { REPORT_TITLE, CLIENTS, ORDERS, REPORT_SAMPLE, type ReportReview } from "./missing-report";
+import {footballSource, setShelf, openTable} from './data-shelf';
 import { bindReport, interviewContents, reportArchive, reportContents, type InterviewView, type ReportView } from "./report-work";
 
 type Mode = "learn" | "direct";
@@ -126,6 +127,7 @@ function setup(season?: CareerSeason) {
   return `${careerTitle("Новый сезон", `Команда «${esc(careerClub)}». Это учебный сезон, не реальный календарь.`)}
   <form class="panel career-form" id="season-form">
   <fieldset><legend>Как работать с SQL</legend><div class="career-actions"><label><input type="radio" name="mode" value="learn" ${season?.mode !== "direct" ? "checked" : ""}> Учу SQL</label><label><input type="radio" name="mode" value="direct" ${season?.mode === "direct" ? "checked" : ""}> Сразу к делу</label></div></fieldset>
+  <label>Сыграно туров на старте <select name="starting"><option value="3">3 тура</option><option value="6">6 туров</option><option value="9">9 туров</option></select></label>
   <label class="seed-label" for="season-code">Код сезона (необязательно)</label><input id="season-code" name="seed" maxlength="19" placeholder="Например: v1-friend" aria-describedby="seed-help"><p class="side-note" id="seed-help">Оставь поле пустым для нового кода. Формат: v1- и до 16 латинских букв или цифр. Совпадение кода даёт один календарь и события для любого клуба.</p>
   <div class="feedback error" role="alert" id="seed-error" hidden></div><div class="career-actions"><button class="button" type="submit">Начать сезон</button>${season ? small("Отмена", "board", 'type="button"') : ""}</div></form>`;
 }
@@ -154,7 +156,7 @@ function board(s: CareerSeason) {
   const scouting = preMatchReview(s, "scout");
   const completedCase = preMatchReview(s, "derby");
   const audit = preMatchReview(s, "missing-report");
-  return `${careerTitle("Календарь клуба", meta(s))}<div class="career-toolbar panel">${seasonPicker(s)}${small("Новый сезон", "setup")}${small("Папка аналитика", "folder")}${s.played > FIRST_PLAYED ? small("Последний матч", "last") : ""}</div>
+  return `${careerTitle("Календарь клуба", meta(s))}<div class="career-toolbar panel">${seasonPicker(s)}${small("Новый сезон", "setup")}${small("Папка аналитика", "folder")}${s.matchReviews[s.played] ? small("Последний матч", "last") : ""}</div>
   <section class="panel next-fixture">${cardHeader(next ? `Следующий матч · тур ${next.round}` : "Сезон завершён", next ? "Тур — один игровой день: каждый клуб играет один матч. Хозяева играют дома, гости — на выезде." : "Можно продолжить работу с данными или начать другой сезон, не удаляя эту работу.")}${next ? clubsVs(next) : ""}</section>
   <div class="portal-grid"><section class="panel">${cardHeader(TITLES.away, "Сравни гостевую результативность команд по сыгранным матчам.")}${button("Сравнить команды", "away")}</section>
   <section class="panel">${cardHeader(TITLES.scout, next ? `Штаб «${esc(s.club)}» ждёт записку о сопернике «${esc(opponentOf(next, s.club))}». После неё можно сыграть тур.` : "Больше нет будущих матчей в этом сезоне.")}${next ? `<div class="career-actions">${button("Изучить соперника", "scout")}${scouting ? small("Предматчевая записка", "latest-review", `data-id="${scouting.id}"`) : ""}</div>` : ""}</section></div>
@@ -172,7 +174,7 @@ function startTask(s: CareerSeason, kind: CareerTaskKind) {
 }
 
 function schema(check: CareerCheck) {
-  return `<section class="panel schema">${cardHeader("Схема SQLite", "База показывает только сыгранные туры.")}
+  return `<section class="panel schema">${cardHeader("Схема SQLite", "База показывает только сыгранные туры.")}${small('Посмотреть строки matches','browse-matches')}
   <p><b>matches</b> — один матч на строку. <code>match_id</code> — ID, <code>round_no</code> — тур, <code>home_team</code> / <code>away_team</code> — хозяева / гости, <code>home_goals</code> / <code>away_goals</code> — их голы.</p>
   ${check.kind === "scout" ? `<p><b>goal_events</b> — один гол на строку. <code>match_id</code> связывает гол с матчем, <code>scoring_team</code> — кто забил, <code>minute</code> — минута. Перерыв делит матч на таймы: 1–45 и 46–90.</p>` : ""}</section>`;
 }
@@ -194,11 +196,11 @@ function taskUi(task: Task, s: CareerSeason) {
     const choices = noteChoices(task.check, task.run.result);
     main = `<section class="panel">${cardHeader("Записка штабу", "Выбери утверждение, которое подтверждает твоя таблица. Это не прогноз следующего матча.")}${renderQueryTable(task.run.result, "РЕЗУЛЬТАТ ТВОЕГО ЗАПРОСА", false)}<fieldset class="choice-list"><legend>Какой вывод отправим?</legend>${choices.map((option, i) => `<label class="choice"><input type="radio" name="career-note" value="${i}" ${task.tried === i ? "checked" : ""}><span>${esc(option.text)}</span></label>`).join("")}</fieldset>${task.tried !== null ? '<p class="feedback error" role="alert">Таблица не подтверждает этот вывод. Сверь строки ещё раз.</p>' : ""}<div class="career-actions">${small("К моему запросу", "practice")}</div></section>`;
   } else if (task.screen === "example") {
-    main = `<section class="panel">${cardHeader("Разобранный пример", example.question)}<p>${esc(teaching ? example.explanation : "Песочница: здесь исполняется твой текст на тренировочной базе. Для разбора верни исходный пример.")}</p><details><summary>Посмотреть исходные строки примера</summary><div class="result">${rowsTable(["match_id", "round_no", "home_team", "away_team", "home_goals", "away_goals"], PRACTICE.matches)}</div>${task.check.kind === "scout" ? `<div class="result">${rowsTable(["event_id", "match_id", "scoring_team", "minute"], PRACTICE.goals.map(g => [g[0], g[1], g[3], g[6]]))}</div>` : ""}</details></section>
+    main = `<section class="panel">${cardHeader("Разобранный пример", example.question)}<p>${esc(teaching ? example.explanation : "Песочница: здесь исполняется твой текст на тренировочной базе. Для разбора верни исходный пример.")}</p><details><summary>Посмотреть исходные строки примера</summary><h3>matches</h3><div class="result">${rowsTable(["match_id", "round_no", "home_team", "away_team", "home_goals", "away_goals"], PRACTICE.matches)}</div>${task.check.kind === "scout" ? `<h3>goal_events</h3><div class="result">${rowsTable(["event_id", "match_id", "scoring_team", "minute"], PRACTICE.goals.map(g => [g[0], g[1], g[3], g[6]]))}</div>` : ""}</details></section>
     ${editor(task.demo, "Запустить пример", actualResult(editorResult(task.demoRun)))}
     ${teaching && task.demoRun?.result.ok && !task.demoRun.stale ? `<p class="feedback success">${esc(example.result)}</p>` : ""}<div class="career-actions">${small("Вернуть исходный пример", "restore")}${button("К моему заданию", "practice")}</div>`;
   } else {
-    main = `${editor(task.draft, "Запустить запрос", actualResult(editorResult(task.run)))}<div class="career-actions" id="career-task-actions">${current ? button("Выбрать записку", "note") : ""}${small(task.help ? "Скрыть помощь" : "Открыть помощь", "help")}</div>
+    main = `${editor(task.draft, "Запустить запрос", actualResult(editorResult(task.run)))}<div class="career-actions" id="career-task-actions">${current ? button("Выбрать записку", "note") : ""}${small("Снова посмотреть пример", "example")}${small(task.help ? "Скрыть помощь" : "Открыть помощь", "help")}</div>
     ${task.help ? `<section class="panel">${cardHeader("Подсказки", "Открываются без штрафов.")}<ul>${example.hints.map(hint => `<li>${esc(hint)}</li>`).join("")}</ul>${small("Разобрать пример", "example")}</section>` : ""}`;
   }
   return `${careerTitle(TITLES[task.check.kind], meta(s))}<div class="mission-layout career-layout"><div class="main-column">${question}${main}${saveAlert(task)}</div><aside class="side-column">${schema(task.check)}${small("К календарю клуба", "board")}</aside></div>`;
@@ -512,6 +514,16 @@ function draw() {
   const s = activeSeason();
   const screen = view;
   if (!s && screen.kind !== "setup") { navigate({ kind: "setup" }); return; }
+  if(screen.kind==='interview') setShelf({label:'Собеседование · отдельная база',tables:[{name:'clients',columns:['client_id','name'],rows:CLIENTS},{name:'orders',columns:['order_id','client_id'],rows:ORDERS}]});
+  else if(s){
+    const snap=screen.kind==='review'?screen.review:s;
+    const round=screen.kind==='review'?screen.review.round:'round' in screen?screen.round:s.played;
+    const live=footballSource(`Сезон ${snap.seed} · после тура ${round}`,playedSlice(snap.seed,round));
+    if(screen.kind==='task'&&screen.screen==='example')setShelf(footballSource('Пример · тренировочные матчи',PRACTICE),live);
+    else if(screen.kind==='work'&&screen.mode==='derby'&&screen.help)setShelf(live,footballSource('Пример · голы «Маяка»',DISTINCT_EXAMPLE));
+    else if(screen.kind==='report'&&screen.help)setShelf(live,footballSource('Пример · выезды «Маяка»',REPORT_SAMPLE));
+    else setShelf(live);
+  }else setShelf();
   const html = screen.kind === "setup" ? setup(s) : screen.kind === "board" ? board(s!) : screen.kind === "folder" ? folder()
     : screen.kind === "task" ? taskUi(screen, s!) : screen.kind === "work" ? workUi(screen, s!) : screen.kind === "report" ? reportUi(screen, s!)
     : screen.kind === "interview" ? interviewUi(screen) : screen.kind === "review" ? reviewUi(screen, s) : screen.kind === "match" ? matchUi(screen, s!) : "";
@@ -521,6 +533,7 @@ function draw() {
     const action = el.dataset.action;
     if (action === "board" || action === "folder" || action === "setup") { navigate({ kind: action }); return; }
     if (!s) return;
+    if(action==='browse-matches'){openTable('matches');return;}
     if (action === "away" || action === "scout") startTask(s, action);
     else if (action === "derby" || action === "lab") startWork(s, action);
     else if (action === "report") startReport(s);
@@ -566,7 +579,7 @@ function draw() {
     void commitAction(screen, saved => {
       let seed = requested ?? newSeed();
       if (!requested) while (saved.seasons.some(s => s.seed === seed)) seed = newSeed();
-      const season: CareerSeason = { id, club, seed, mode: data.get("mode") === "direct" ? "direct" : "learn", played: FIRST_PLAYED, drafts: {}, matchReviews: {} };
+      const season: CareerSeason = { id, club, seed, mode: data.get("mode") === "direct" ? "direct" : "learn", played: [3,6,9].includes(Number(data.get('starting')))?Number(data.get('starting')):FIRST_PLAYED, drafts: {}, matchReviews: {} };
       saved.seasons.push(season);
       saveActive(saved, season);
     }, () => { activeId = id; navigate({ kind: "board" }); });

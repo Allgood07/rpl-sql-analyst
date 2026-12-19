@@ -1,0 +1,130 @@
+.data-shelf {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  top: 70px;
+  z-index: 20;
+  max-width: calc(100vw - 24px);
+  text-align: right;
+}
+.shelf-data {
+  width: min(415px, calc(100vw - 24px));
+  max-height: 72dvh;
+  overflow: auto;
+  text-align: left;
+  box-shadow: 0 8px 28px #062b2930;
+}
+.shelf-data[hidden] {
+  display: none;
+}
+.shelf-data label {
+  display: block;
+  margin: 8px 0;
+}
+.shelf-data select {
+  max-width: 100%;
+}
+.shelf-data h3 {
+  margin: 10px 0;
+}
+.shelf-data .table-wrap {
+  overflow: auto;
+  max-height: min(41dvh, 480px);
+  border: 1px solid #d6dfd7;
+  border-radius: 8px;
+}
+.shelf-data th,
+.shelf-data td {
+  padding: 5px 9px;
+  text-align: left;
+  border-bottom: 1px solid #e3e7e2;
+  font-size: 0.83rem;
+  white-space: nowrap;
+}
+.shelf-data th {
+  position: sticky;
+  top: 0;
+  background: #eef3ed;
+  font-family: monospace;
+}
+.shelf-data tbody tr:nth-child(even) {
+  background: #f7f8f3;
+}
+.shelf-data .career-actions button {
+  border: 1px solid #cad4ce;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: #f6f8f4;
+}
+.shelf-data table {
+  width: max-content;
+  min-width: 100%;
+}
+.shelf-data :is(select, button) {
+  font: inherit;
+}
+.course-main {
+  display: grid;
+  gap: 15px;
+}
+.course-main .panel,
+.course-main .editor,
+.course-main .result {
+  min-width: 0;
+}
+.course-list {
+  display: grid;
+  gap: 10px;
+  padding-inline-start: 2em;
+}
+.course-list button {
+  margin-inline-start: 10px;
+}
+.course-main pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.inline-schema {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.45rem;
+  font-size: 0.85rem;
+  padding: 0.55rem 0.75rem;
+  background: #eef3ed;
+  border-radius: 8px;
+}
+.inline-schema code {
+  white-space: nowrap;
+}
+.scoreline {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+.course-main .coach {
+  padding: 18px;
+}
+.course-main .choice {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+@media (min-width: 1050px) {
+  body:has(.shelf-toggle[aria-expanded="true"]) {
+    padding-right: 435px;
+  }
+}
+@media (max-width: 1049px) {
+  .data-shelf {
+    top: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-end;
+  }
+  .shelf-data {
+    max-height: 55dvh;
+  }
+  body {
+    padding-bottom: 65px;
+  }
+}
