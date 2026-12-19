@@ -485,7 +485,7 @@ function bind() {
 let selectedClub = readClub();
 let choosingClub = false;
 const clubContext = $("#club-context")!;
-function renderRoute() {
+function renderRoute(fromHistory = false) {
  setShelf();
  const club = selectedClub;
  const pick = !club || choosingClub;
@@ -504,7 +504,7 @@ function renderRoute() {
  } else {
   clubContext.innerHTML = `${clubEmblem(club)} <b>Клуб: ${esc(club)}</b> <button class="button secondary small" id="change-club">Сменить клуб</button>`;
   $("#change-club", clubContext)?.addEventListener("click", () => { choosingClub = true; renderRoute(); $("h1", app)?.focus(); });
-  if (location.hash === '#academy') openCourse(app,club);
+  if (location.hash === '#academy') openCourse(app,club,fromHistory);
   else if (location.hash === '#academy-classic') openAcademy(club);
   else if (location.hash === "#career") mountCareer(app, club);
   else app.innerHTML = `<section class="panel portal"><div class="eyebrow">RPL ANALYST · УЧЕБНЫЙ СЕЗОН</div><h1>Футбольная аналитика</h1><p class="lead">SQL на вымышленных матчах. Выбери, как начать.</p><div class="portal-grid"><article class="mission-card"><h2>Академия</h2><p>Десять поручений в учебном сезоне за свой клуб. Сохранённые разборы остаются на месте.</p><a class="button" href="#academy">Академия</a></article><article class="mission-card"><h2>Карьера</h2><p>Подготовь записку к матчу и сыграй тур своего сезона.</p><a class="button" href="#career">Карьера</a></article></div></section>`;
@@ -514,5 +514,6 @@ function renderRoute() {
  window.scrollTo(0, 0);
 }
 watchClubEmblems();
+window.addEventListener('popstate', () => { if (location.hash === '#academy' && history.state?.academy) renderRoute(true); });
 window.addEventListener("hashchange", () => { choosingClub = false; renderRoute(); });
 renderRoute();

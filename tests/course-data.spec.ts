@@ -3,6 +3,7 @@ import initSqlJs from "sql.js";
 import {
   assignment,
   COURSE_LENGTH,
+  controlAssignment,
   gradeAssignment,
   startRound,
 } from "../src/course-data";
@@ -27,52 +28,54 @@ test("Параметры курса меняют условия; примеры 
       expect(new Set(task.choices.map((c) => c.text)).size).toBe(4);
       orders.add(task.choices.findIndex((c) => c.id === 0));
       expect(task.peer).not.toBe(club);
-      const db = new SQL.Database();
-      try {
-        populateSql(db, task.data);
-        const res = db.exec(task.exampleSql);
-        if (res.length) {
-          expect(res[0].columns).toHaveLength(task.columns);
-        }
-        const p = task.prompt;
-        const home = p.includes("дома"),
-          side = home ? "home" : "away",
-          other = home ? "away" : "home";
-        const goals =
-          (p.includes("пропущенные") || p.includes("пропустила")
-            ? other
-            : side) + "_goals";
-        let q: string;
-        if (i < 3)
-          q = `SELECT ${p.includes("номер тура") ? "round_no" : other + "_team"}, ${goals} FROM matches WHERE ${side}_team='${club}'`;
-        else if (i < 6) {
-          const m = p.match(/с (\d+)-й по (\d+)-ю/)!;
-          q = `SELECT COUNT(*) FROM goal_events WHERE minute BETWEEN ${m[1]} AND ${m[2]} AND scoring_team='${club}' ${p.includes("во всех матчах") ? "" : `AND venue='${side}'`}`;
-        } else if (i < 8)
-          q = `SELECT SUM(${goals}) FROM matches WHERE ${side}_team='${club}'`;
-        else {
-          const group = p.includes("home/away") ? "venue" : "half";
-          q = `SELECT ${group},COUNT(*) FROM goal_halves WHERE scoring_team='${club}' GROUP BY 1`;
-        }
-        const stmt = db.prepare(q);
+      for (const evaluated of [task, controlAssignment(seed, club, i, task)]) {
+        const db = new SQL.Database();
         try {
-          const rows: (string | number | null)[][] = [];
-          while (stmt.step())
-            rows.push(stmt.get() as (string | number | null)[]);
-          expect(
-            gradeAssignment(task, {
-              ok: true,
-              kind: "query",
-              message: "",
-              columns: stmt.getColumnNames(),
-              rows,
-            }),
-          ).toBe(true);
+          populateSql(db, evaluated.data);
+          const res = db.exec(task.exampleSql);
+          if (res.length) {
+            expect(res[0].columns).toHaveLength(task.columns);
+          }
+          const p = task.prompt;
+          const home = p.includes("дома"),
+            side = home ? "home" : "away",
+            other = home ? "away" : "home";
+          const goals =
+            (p.includes("пропущенные") || p.includes("пропустила")
+              ? other
+              : side) + "_goals";
+          let q: string;
+          if (i < 3)
+            q = `SELECT ${p.includes("номер тура") ? "round_no" : other + "_team"}, ${goals} FROM matches WHERE ${side}_team='${club}'`;
+          else if (i < 6) {
+            const m = p.match(/с (\d+)-й по (\d+)-ю/)!;
+            q = `SELECT COUNT(*) FROM goal_events WHERE minute BETWEEN ${m[1]} AND ${m[2]} AND scoring_team='${club}' ${p.includes("во всех матчах") ? "" : `AND venue='${side}'`}`;
+          } else if (i < 8)
+            q = `SELECT SUM(${goals}) FROM matches WHERE ${side}_team='${club}'`;
+          else {
+            const group = p.includes("home/away") ? "venue" : "half";
+            q = `SELECT ${group},COUNT(*) FROM goal_halves WHERE scoring_team='${club}' GROUP BY 1`;
+          }
+          const stmt = db.prepare(q);
+          try {
+            const rows: (string | number | null)[][] = [];
+            while (stmt.step())
+              rows.push(stmt.get() as (string | number | null)[]);
+            expect(
+              gradeAssignment(evaluated, {
+                ok: true,
+                kind: "query",
+                message: "",
+                columns: stmt.getColumnNames(),
+                rows,
+              }),
+            ).toBe(true);
+          } finally {
+            stmt.free();
+          }
         } finally {
-          stmt.free();
+          db.close();
         }
-      } finally {
-        db.close();
       }
     }
   }

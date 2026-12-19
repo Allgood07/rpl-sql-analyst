@@ -78,11 +78,11 @@ shelf.addEventListener("click", (e) => {
   } else if (b.dataset.page) {
     page += Number(b.dataset.page);
     paint();
-    shelf
-      .querySelector<HTMLButtonElement>(
-        `[data-page="${b.dataset.page}"]:not(:disabled)`,
-      )
-      ?.focus();
+    const next =
+      shelf.querySelector<HTMLButtonElement>(
+        `[data-page="${b.dataset.page}"]:enabled`,
+      ) ?? shelf.querySelector<HTMLButtonElement>("[data-page]:enabled");
+    next?.focus({ preventScroll: true });
   }
 });
 shelf.addEventListener("change", (e) => {

@@ -52,7 +52,17 @@ test("Десять заданий за Сочи: пример, данные, ч�
     }
     await f.fill(sql);
     if (i === 0) {
+      await b("Подсказка").click();
+      await expect(b("Скрыть подсказку")).toBeFocused();
+      await b("К календарю").click();
+      await b("Продолжить мой запрос").click();
+      await expect(f).toHaveValue(sql);
       await b("Снова посмотреть пример").click();
+      await page.reload();
+      await expect(b("Вернуться к моему запросу")).toBeVisible();
+      await page.goBack();
+      await expect(f).toHaveValue(sql);
+      await page.goForward();
       await b("Вернуться к моему запросу").click();
       await expect(f).toHaveValue(sql);
     }
@@ -109,6 +119,9 @@ test("Десять заданий за Сочи: пример, данные, ч�
         }
       }
       await expect(page.getByRole("alert")).toBeVisible();
+      await expect(
+        page.locator("input[name=course-note]:checked"),
+      ).toBeFocused();
     }
     await right.click();
     await expect(page.locator(".scoreline")).toContainText(/\d+ : \d+/);
@@ -125,4 +138,80 @@ test("Десять заданий за Сочи: пример, данные, ч�
   expect(next).not.toBe(seed);
   await page.locator("#course-seed").selectOption(seed);
   await expect(b("Открыть разбор")).toHaveCount(10);
+  await b("Открыть разбор").last().click();
+  const archivedQuestion = await page.locator("blockquote").innerText();
+  await b("Посмотреть учебный пример").click();
+  await b("Запустить пример").click();
+  await expect(page.getByRole("status")).toContainText("Пример выполнен");
+  await b("Вернуться к разбору").click();
+  await expect(page.locator("blockquote")).toHaveText(archivedQuestion);
+  await expect(page.getByText("Тренер принял записку")).toBeVisible();
+});
+
+test("Ростов: старый черновик и совпавшие итоги не обходят проверку границ", async ({
+  page,
+}) => {
+  const b = (name: string) => page.getByRole("button", { name, exact: true });
+  const seed = "v1-12l3zvy",
+    key = "rpl-course-v2:Ростов";
+  await page.goto("/");
+  await chooseClub(page, "Ростов");
+  await page.evaluate(
+    ({ key, seed }) => {
+      const lessons = Array.from({ length: 10 }, (_, i) =>
+        i === 3
+          ? {
+              draft: "-- старый запрос",
+              run: {
+                sql: "-- старый запрос",
+                result: {
+                  correct: true,
+                  ok: true,
+                  kind: "query",
+                  message: "Принимался ранее",
+                },
+              },
+            }
+          : { draft: "" },
+      );
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          active: seed,
+          courses: [{ seed, lessons, page: "note", index: 3 }],
+        }),
+      );
+    },
+    { key, seed },
+  );
+  await page.goto("/#academy");
+  const f = page.locator("#sql-input");
+  await expect(f).toHaveValue("-- старый запрос");
+  await expect(b("Выбрать записку")).toHaveCount(0);
+  const p = await page.locator("blockquote").innerText();
+  const [, lo, hi] = p.match(/с (\d+)-й по (\d+)-ю/)!;
+  const run = async (sql: string) => {
+    await f.fill(sql);
+    await b("Запустить запрос").click();
+  };
+  await run("SELECT nonexistent FROM goal_events");
+  await b("Открыть goal_events в «Таблицы базы»").click();
+  await expect(page.locator("#shelf-table")).toHaveValue("goal_events");
+  await page.locator("#shelf-table").selectOption("matches");
+  while (await b("Следующие строки").isEnabled())
+    await b("Следующие строки").click();
+  await expect(b("Предыдущие строки")).toBeFocused();
+  await b("Свернуть таблицы").click();
+  await expect(page.locator(".inline-schema")).toContainText("minute");
+  await run("SELECT minute FROM goal_events LIMIT 2");
+  await expect(page.getByRole("status")).toContainText("одна строка");
+  await run(
+    `SELECT COUNT(*) FROM goal_events WHERE scoring_team='Ростов' AND minute > ${lo} AND minute < ${hi}`,
+  );
+  await expect(page.getByRole("status")).toContainText("на контрольных");
+  await expect(b("Выбрать записку")).toHaveCount(0);
+  await run(
+    `WITH g AS (SELECT * FROM goal_events WHERE NOT (minute < ${lo} OR minute > ${hi})) SELECT COUNT(event_id) FROM g WHERE scoring_team='Ростов'`,
+  );
+  await expect(b("Выбрать записку")).toBeVisible();
 });

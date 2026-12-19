@@ -1,4 +1,10 @@
-import { CLUBS, playedSlice, type Club, type Seed } from "./season";
+import {
+  CLUBS,
+  playedSlice,
+  type Club,
+  type Seed,
+  type SqlSlice,
+} from "./season";
 import { sameRows } from "./academy-rules";
 import type { Cell } from "./career-rules";
 import type { QueryResult } from "./sql-client";
@@ -50,9 +56,14 @@ function roll(key: string, n: number) {
   return ((h ^ (h >>> 13)) >>> 0) % n;
 }
 export const startRound = (seed: Seed) => 3 + roll(`${seed}:start`, 3);
-export function assignment(seed: Seed, club: Club, index: number) {
+export function assignment(
+  seed: Seed,
+  club: Club,
+  index: number,
+  validationData?: SqlSlice,
+) {
   const round = startRound(seed) + index,
-    data = playedSlice(seed, round),
+    data = validationData ?? playedSlice(seed, round),
     key = `${seed}:${club}:${index}`,
     topic = topics[index];
   const home = (roll(seed + club + ":side", 2) + index) % 2 === 0,
@@ -198,6 +209,8 @@ export function assignment(seed: Seed, club: Club, index: number) {
     round,
     data,
     topic,
+    lo,
+    hi,
     title,
     prompt,
     examplePrompt,
@@ -210,6 +223,81 @@ export function assignment(seed: Seed, club: Club, index: number) {
     venueGroup,
   };
 }
+// Independent training fixtures with consistent match scores, event IDs and venues.
+// Every interval contains events on BOTH endpoints at home and away. The visible
+// season and the player's saved evidence never use these rows.
+export function controlAssignment(
+  seed: Seed,
+  club: Club,
+  index: number,
+  visible: ReturnType<typeof assignment>,
+) {
+  const [a, b, c, d] = CLUBS.map(([name]) => name).filter(
+    (name) => name !== club,
+  );
+  const { lo, hi, round } = visible;
+  const make = (extra: number[]) => {
+    const data: SqlSlice = { matches: [], goals: [] };
+    const match = (
+      tour: number,
+      home: Club,
+      away: Club,
+      h: number[],
+      v: number[],
+    ) => {
+      const id = data.matches.length + 1;
+      data.matches.push([id, tour, home, away, h.length, v.length]);
+      for (const side of ["home", "away"] as const) {
+        for (const minute of side === "home" ? h : v)
+          data.goals.push([
+            data.goals.length + 1,
+            id,
+            tour,
+            side === "home" ? home : away,
+            side,
+            side === "home" ? away : home,
+            minute,
+          ]);
+      }
+    };
+    const outside = lo === 1 ? hi + 1 : lo - 1;
+    match(
+      round - 2,
+      club,
+      a,
+      [lo, hi, outside, 1, 90, ...extra],
+      [lo, hi, ...extra],
+    );
+    match(
+      round - 1,
+      b,
+      club,
+      [lo, hi, hi, outside, ...extra],
+      [lo, hi, hi, ...extra],
+    );
+    match(round, club, c, [], [hi]);
+    match(round, a, d, [lo], [hi]);
+    return assignment(seed, club, index, data);
+  };
+  const trial = make([]);
+  return sameRows(trial.rows, visible.rows) ? make([lo, hi]) : trial;
+}
+
+export function wrongCourseResult(
+  t: ReturnType<typeof assignment>,
+  r: QueryResult,
+) {
+  if (r.truncated)
+    return "Результат слишком большой. Проверь отбор строк перед подсчётом.";
+  if (r.columns?.length !== t.columns)
+    return `Нужно столбцов: ${t.columns}. В твоём результате: ${r.columns?.length ?? 0}. Сверь список после SELECT с вопросом тренера.`;
+  if (t.columns === 1 && r.rows?.length !== 1)
+    return `Нужен один итог — одна строка. В твоём результате строк: ${r.rows?.length ?? 0}. Проверь, считаешь ли ты общий итог, а не выводишь отдельные события или группы.`;
+  if (t.topic === "Выборка" && r.rows?.length !== t.rows.length)
+    return "Число строк не совпало с выборкой тренера. Проверь команду и сторону поля в условии отбора.";
+  return `Форма таблицы подходит, но данные не отвечают вопросу. ${t.hint}`;
+}
+
 export function gradeAssignment(
   task: ReturnType<typeof assignment>,
   r: QueryResult,

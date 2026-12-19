@@ -32,10 +32,29 @@
   border: 1px solid #d6dfd7;
   border-radius: 8px;
 }
-.shelf-data th,.shelf-data td {padding:5px 9px;text-align:left;border-bottom:1px solid #e3e7e2;font-size:.83rem;white-space:nowrap;}
-.shelf-data th {position:sticky;top:0;background:#eef3ed;font-family:monospace;}
-.shelf-data tbody tr:nth-child(even){background:#f7f8f3}
-.shelf-data .career-actions button {border:1px solid #cad4ce;border-radius:6px;padding:5px 8px;background:#f6f8f4;}
+.shelf-data th,
+.shelf-data td {
+  padding: 5px 9px;
+  text-align: left;
+  border-bottom: 1px solid #e3e7e2;
+  font-size: 0.83rem;
+  white-space: nowrap;
+}
+.shelf-data th {
+  position: sticky;
+  top: 0;
+  background: #eef3ed;
+  font-family: monospace;
+}
+.shelf-data tbody tr:nth-child(even) {
+  background: #f7f8f3;
+}
+.shelf-data .career-actions button {
+  border: 1px solid #cad4ce;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: #f6f8f4;
+}
 .shelf-data table {
   width: max-content;
   min-width: 100%;
@@ -63,6 +82,19 @@
 .course-main pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.inline-schema {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.45rem;
+  font-size: 0.85rem;
+  padding: 0.55rem 0.75rem;
+  background: #eef3ed;
+  border-radius: 8px;
+}
+.inline-schema code {
+  white-space: nowrap;
 }
 .scoreline {
   font-size: 1.3rem;
