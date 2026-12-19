@@ -12,6 +12,7 @@ for (const club of ['ЦСКА', 'Рубин'] as const) test(`Первый вы�
   await page.goto('/');
   await chooseClub(page, club);
   await page.getByRole('link', { name: 'Академия', exact: true }).click();
+  await page.getByRole('link', {name:'Классические уроки и архив 1.3'}).click();
   await expect(page.getByRole('heading', { name: 'Первый выезд', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^Начать первую миссию/ }).click();
   await page.getByRole('button', { name: /^Разобрать пример/ }).click();
@@ -72,7 +73,7 @@ ORDER BY round_no;`;
 
   await page.reload();
   await expect(page.locator('#club-context')).toContainText(`Клуб: ${club}`);
-  await expect(page).toHaveURL(/#academy$/);
+  await expect(page).toHaveURL(/#academy-classic$/);
   await page.getByRole('button', { name: /К календарю/ }).click();
   await page.getByRole('button', { name: /^Открыть сохранённый разбор/ }).click();
   await expectSavedReview();

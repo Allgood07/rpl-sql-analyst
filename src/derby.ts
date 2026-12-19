@@ -58,6 +58,7 @@ export function derbyConclusions(runs: CaseRuns, played: number) {
   const spread = matches === 0 ? "Таких встреч не было" : matches === 1 ? "Все голы после перерыва пришлись на одну встречу" : "Голы после перерыва были в нескольких встречах";
   const summary = `${spread}: ${matches} из ${played} сыгранных встреч соперника. Это наблюдение по сыгранным матчам, а не прогноз.`;
   return [
+    { id: "standings", text: "Эти цифры показывают набранные командой очки в турнирной таблице." },
     { id: "prediction", text: "Соперник обязательно забьёт после перерыва в ближайшем матче." },
     { id: "other-half", text: `${opposite}. ${summary}` },
     { id: "observed", text: `${relation}. ${summary}` },

@@ -1,14 +1,14 @@
 {
   "name": "rpl-sql-analyst",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "test:season": "playwright test tests/season.spec.ts tests/academy-data.spec.ts tests/derby-data.spec.ts tests/report-data.spec.ts",
-    "test:smoke": "playwright test tests/first-mission.spec.ts tests/career.spec.ts tests/club-emblems.spec.ts tests/work.spec.ts tests/report.spec.ts"
+    "test:season": "playwright test tests/season.spec.ts tests/academy-data.spec.ts tests/derby-data.spec.ts tests/report-data.spec.ts tests/course-data.spec.ts",
+    "test:smoke": "playwright test tests/first-mission.spec.ts tests/career.spec.ts tests/club-emblems.spec.ts tests/work.spec.ts tests/report.spec.ts tests/course.spec.ts"
   },
   "dependencies": {
     "sql.js": "^1.17.0"

@@ -43,6 +43,10 @@ export function acceptsAcademyResult(lesson: LessonId, expected: Cell[][], colum
 }
 
 export function academyNotes(lesson: LessonId, club: Club, answers = academyAnswers(club)) {
+  const base=classicNotes(lesson,club,answers);
+  return [...base,...[{id:'forecast',text:`Эти данные гарантируют победу «${club}» в следующей игре.`,correct:false},{id:'ranking',text:`Это место «${club}» в турнирной таблице.`,correct:false}].slice(0,4-base.length)];
+}
+function classicNotes(lesson: LessonId, club: Club, answers = academyAnswers(club)) {
   const team = `Команда «${club}»`;
   if (lesson === "away") {
     const scored = answers.away.filter(([, goals]) => goals > 0).length;

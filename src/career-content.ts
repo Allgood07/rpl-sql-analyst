@@ -34,16 +34,17 @@ export const EXAMPLES = {
 };
 
 export function noteChoices(check: CareerCheck, result: QueryResult) {
+  const extra=[{text:'Результат гарантирует такой же исход следующей встречи.',correct:false},{text:'Этот запрос показывает место клуба по очкам в лиге.',correct:false}];
   const rows = result.rows ?? [];
   if (check.kind === "scout") {
     return [
       { text: `В сыгранных турах команда «${check.opponent}» забивала после перерыва хотя бы в одной встрече.`, correct: rows.length > 0 },
-      { text: `В сыгранных турах у команды «${check.opponent}» не нашлось ни одной встречи с голом после перерыва.`, correct: rows.length === 0 },
+      { text: `В сыгранных турах у команды «${check.opponent}» не нашлось ни одной встречи с голом после перерыва.`, correct: rows.length === 0 }, ...extra,
     ];
   }
   const top = rows.filter(row => Number(row[1]) === Number(rows[0]?.[1]));
   return [
     { text: "В показанном списке одна команда забила в гостях строго больше остальных.", correct: top.length === 1 },
-    { text: "В показанном списке несколько команд делят максимум по голам в гостях.", correct: top.length > 1 },
+    { text: "В показанном списке несколько команд делят максимум по голам в гостях.", correct: top.length > 1 }, ...extra,
   ];
 }

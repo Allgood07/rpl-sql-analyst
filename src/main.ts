@@ -7,6 +7,8 @@ import type { Club } from "./season";
 import { cardHeader, editor, esc, renderQueryTable, restoreEditorFocus, rowsTable } from "./sql-ui";
 import { isRunCurrent, runSql, type QueryResult } from "./sql-client";
 import { mountCareer } from "./career";
+import { openCourse } from './course';
+import { setShelf } from './data-shelf';
 
 const LEGACY_CLUB: Club = "ЦСКА";
 const clubName = () => esc(academyClub);
@@ -164,10 +166,10 @@ function sumBasicsPanel() {
 }
 function tablePanel(compact=false) {
   const [, , home, away, homeGoals, awayGoals] = MATCHES.find(row => row[3] === academyClub)!;
-  return `<section class="panel">${cardHeader("Матчи в учебной базе", `${MATCHES.length} матчей · ${PLAYED_ROUNDS} сыгранных туров из ${SEASON_TOTAL_ROUNDS}`)}${matchTable()}<div class="notice" style="margin-top:12px"><span class="notice-icon">i</span> Расписание и счёт вымышлены. Это не сезон РПЛ.</div>${compact?"":`<div class="row-question"><b>Разберём одну строку:</b> ${esc(home)} — ${esc(away)}, ${homeGoals}:${awayGoals}. Сколько голов забила команда «${clubName()}»? В каком столбце это видно?</div>`}</section>`;
+  return `<section class="panel">${cardHeader("matches · матчи в учебной базе", `${MATCHES.length} матчей · ${PLAYED_ROUNDS} сыгранных туров из ${SEASON_TOTAL_ROUNDS}`)}${matchTable()}<div class="notice" style="margin-top:12px"><span class="notice-icon">i</span> Расписание и счёт вымышлены. Это не сезон РПЛ.</div>${compact?"":`<div class="row-question"><b>Разберём одну строку:</b> ${esc(home)} — ${esc(away)}, ${homeGoals}:${awayGoals}. Сколько голов забила команда «${clubName()}»? В каком столбце это видно?</div>`}</section>`;
 }
 function goalEventsPanel(compact = false) {
-  return `<section class="panel">${cardHeader("События голов", `${GOAL_EVENTS.length} строк · каждая строка — один гол`)}${goalEventsTable()}<div class="notice" style="margin-top:12px"><span class="notice-icon">i</span> Счёт и минуты событий вымышлены и согласованы с учебными матчами.</div>${compact?"":`<div class="row-question"><b>Как читать эту таблицу:</b> у каждого гола указаны автор команды, сторона матча и минута.</div>`}</section>`;
+  return `<section class="panel">${cardHeader("goal_events · события голов", `${GOAL_EVENTS.length} строк · каждая строка — один гол`)}${goalEventsTable()}<div class="notice" style="margin-top:12px"><span class="notice-icon">i</span> Счёт и минуты событий вымышлены и согласованы с учебными матчами.</div>${compact?"":`<div class="row-question"><b>Как читать эту таблицу:</b> у каждого гола указаны автор команды, сторона матча и минута.</div>`}</section>`;
 }
 function coachCard() {
  return `<section class="coach"><div class="coach-head">${clubEmblem(academyClub)}<div><b>Тренер · ${clubName()}</b><small>СООБЩЕНИЕ ПЕРЕД ВЫЕЗДОМ</small></div></div><blockquote>«Перед следующим выездом хочу понять, как мы играем в гостях. Покажи соперника и число голов команды „${clubName()}“ в каждом из наших выездных матчей. Потом скажи: мы забивали в каждом выезде или нет?»</blockquote></section>`;
@@ -359,7 +361,7 @@ function halvesSavedStep() {
   `<section class="panel">${cardHeader("Сохранённые разборы", "Разбор этой миссии уже открыт. Остальные можно перечитать здесь или с календаря.")}<div class="review-list">${reviews}</div></section>`);
 }
 function render() {
- if (location.hash !== "#academy" || choosingClub || selectedClub !== academyClub) return;
+ if (location.hash !== "#academy-classic" || choosingClub || selectedClub !== academyClub) return;
  if (game.page === "home") { app.innerHTML = home(); bind(); return; }
  const view=state.step==="note" ? noteStep() : game.activeLesson==="minutes"
   ? state.step==="coach"?minuteCoachStep():state.step==="example"?minuteExampleStep():state.step==="task"?minuteTaskStep():state.step==="saved"?minuteSavedStep():home()
@@ -407,7 +409,7 @@ async function executeEditorQuery() {
  lessonState.sqlResult={source,sql,result,stale};
  pendingLessons.delete(lessonState);
  persist(club, progress);
- if (location.hash === "#academy" && !choosingClub && selectedClub === club && state===lessonState && game.page==="lesson") {
+ if (location.hash === "#academy-classic" && !choosingClub && selectedClub === club && state===lessonState && game.page==="lesson") {
   const active = document.activeElement;
   render();
   restoreEditorFocus(app, active);
@@ -484,6 +486,7 @@ let selectedClub = readClub();
 let choosingClub = false;
 const clubContext = $("#club-context")!;
 function renderRoute() {
+ setShelf();
  const club = selectedClub;
  const pick = !club || choosingClub;
  clubContext.hidden = pick;
@@ -501,9 +504,10 @@ function renderRoute() {
  } else {
   clubContext.innerHTML = `${clubEmblem(club)} <b>Клуб: ${esc(club)}</b> <button class="button secondary small" id="change-club">Сменить клуб</button>`;
   $("#change-club", clubContext)?.addEventListener("click", () => { choosingClub = true; renderRoute(); $("h1", app)?.focus(); });
-  if (location.hash === "#academy") openAcademy(club);
+  if (location.hash === '#academy') openCourse(app,club);
+  else if (location.hash === '#academy-classic') openAcademy(club);
   else if (location.hash === "#career") mountCareer(app, club);
-  else app.innerHTML = `<section class="panel portal"><div class="eyebrow">RPL ANALYST · ВЕРСИЯ 1.3</div><h1>Футбольная аналитика</h1><p class="lead">SQL на вымышленных матчах. Выбери, как начать.</p><div class="portal-grid"><article class="mission-card"><h2>Академия</h2><p>Четыре урока SQL с нуля за свой клуб. Сохранённые разборы остаются на месте.</p><a class="button" href="#academy">Академия</a></article><article class="mission-card"><h2>Карьера</h2><p>Подготовь записку к матчу и сыграй тур своего сезона.</p><a class="button" href="#career">Карьера</a></article></div></section>`;
+  else app.innerHTML = `<section class="panel portal"><div class="eyebrow">RPL ANALYST · УЧЕБНЫЙ СЕЗОН</div><h1>Футбольная аналитика</h1><p class="lead">SQL на вымышленных матчах. Выбери, как начать.</p><div class="portal-grid"><article class="mission-card"><h2>Академия</h2><p>Десять поручений в учебном сезоне за свой клуб. Сохранённые разборы остаются на месте.</p><a class="button" href="#academy">Академия</a></article><article class="mission-card"><h2>Карьера</h2><p>Подготовь записку к матчу и сыграй тур своего сезона.</p><a class="button" href="#career">Карьера</a></article></div></section>`;
  }
  const heading = $("h1", app);
  if (heading) heading.tabIndex = -1;
